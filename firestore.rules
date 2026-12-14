@@ -1,0 +1,79 @@
+rules_version = '2';
+
+// Reglas de Roll For Game.
+// Publicarlas desde Firebase Console → Firestore Database → Reglas (pegar y «Publicar»),
+// o con la CLI: firebase deploy --only firestore:rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function libPath(libId) {
+      return /databases/$(database)/documents/libraries/$(libId);
+    }
+
+    function isMember(libId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/libraries/$(libId)/members/$(request.auth.uid));
+    }
+
+    function isLibOwner(libId) {
+      return signedIn() && get(libPath(libId)).data.ownerUid == request.auth.uid;
+    }
+
+    // Igual que isLibOwner pero mirando el estado posterior (sirve dentro del batch de creación).
+    function isLibOwnerAfter(libId) {
+      return signedIn() && getAfter(libPath(libId)).data.ownerUid == request.auth.uid;
+    }
+
+    // ── Biblioteca personal: cada usuario solo ve y edita lo suyo ──
+    match /users/{uid}/{document=**} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // ── Bibliotecas compartidas ──
+    match /libraries/{libId} {
+      // Lectura pública para quien tenga el link (el id es aleatorio e imposible de adivinar).
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isMember(libId)
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if isLibOwner(libId);
+
+      match /games/{gameId} {
+        allow read: if true;
+        allow create, update, delete: if isMember(libId);
+      }
+
+      match /members/{memberId} {
+        allow read: if true;
+        allow create: if signedIn() && memberId == request.auth.uid && (
+          // la persona que crea la biblioteca
+          (request.resource.data.role == 'owner' && isLibOwnerAfter(libId))
+          ||
+          // alguien que entra con el link de invitación correcto
+          (request.resource.data.role == 'editor'
+            && getAfter(/databases/$(database)/documents/libraries/$(libId)/joins/$(request.auth.uid)).data.code
+               == get(/databases/$(database)/documents/libraries/$(libId)/secrets/invite).data.code)
+        );
+        allow update: if signedIn() && memberId == request.auth.uid
+          && request.resource.data.role == resource.data.role;
+        allow delete: if signedIn() && (memberId == request.auth.uid || isLibOwner(libId));
+      }
+
+      // Código de invitación: solo lo ven los miembros (para poder compartir el link de colaborar).
+      match /secrets/{docId} {
+        allow read: if isMember(libId);
+        allow create: if isLibOwnerAfter(libId);
+        allow update, delete: if isLibOwner(libId);
+      }
+
+      // Prueba del código al unirse: cada uno escribe/lee solo la suya.
+      match /joins/{uid} {
+        allow read, create, update: if signedIn() && request.auth.uid == uid;
+      }
+    }
+  }
+}

@@ -1,8 +1,7 @@
 export const APP_NAME = "Roll For Game";
-export const APP_SUBTITLE = "Elige tu próxima partida";
+export const APP_SUBTITLE = "Tu ludoteca de bolsillo";
 
 export const typeOptions = [
-  "Todos",
   "Roles ocultos",
   "Party",
   "Visual",
@@ -14,8 +13,11 @@ export const typeOptions = [
   "Deducción"
 ];
 
-export const modeOptions = ["Todos", "Competitivo", "Cooperativo", "Equipos"];
-export const timeOptions = ["Todos", "Rápido", "Medio", "Largo"];
+export const modeOptions = ["Competitivo", "Cooperativo", "Equipos"];
+export const timeOptions = ["Rápido", "Medio", "Largo"];
+export const levelOptions = ["Bajo", "Medio", "Alto"];
+
+export const LIBRARY_EMOJIS = ["🎲", "🐉", "🃏", "♟️", "🏰", "🧙", "🍕", "🎯", "🌙", "🦉"];
 
 export const emptyForm = {
   name: "",
@@ -33,4 +35,3 @@ export const emptyForm = {
   setupText: "",
   howToText: ""
 };
-
