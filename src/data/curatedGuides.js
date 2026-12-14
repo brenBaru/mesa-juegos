@@ -1,4 +1,4 @@
-export const initialGames = [
+export const curatedGuides = [
   {
     id: "secret-hitler",
     name: "Secret Hitler",

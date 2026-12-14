@@ -99,8 +99,14 @@ export function normalizeCatalogGame(item, index) {
     vibe: readValue(
       item,
       ["vibe", "description", "Descripción", "descripcion", "summary"],
-      "Juego importado desde catálogo."
-    )
+      ""
+    ),
+
+    bggId: readValue(item, ["bggId", "objectid"], ""),
+    bggRating: Number(readValue(item, ["bggRating", "rating", "average"], 0)) || undefined,
+    weight: Number(readValue(item, ["weight", "avgweight"], 0)) || undefined,
+    bestPlayers: String(readValue(item, ["bestPlayers", "bestplayers"], "")),
+    rank: Number(readValue(item, ["rank"], 0)) || undefined
   };
 }
 

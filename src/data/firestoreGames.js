@@ -5,7 +5,8 @@ import {
   deleteDoc,
   onSnapshot,
   serverTimestamp,
-  getDoc
+  getDoc,
+  writeBatch
 } from "firebase/firestore";
 
 import { db } from "../firebase";
@@ -63,4 +64,16 @@ export function subscribeFavs(uid, callback) {
 
 export async function setFavs(uid, ids) {
   await setDoc(favsDoc(uid), { ids }, { merge: true });
+}
+
+export async function upsertGames(uid, games) {
+  const batch = writeBatch(db);
+  games.forEach((game) => {
+    batch.set(
+      doc(db, "users", uid, "games", game.id),
+      { ...game, updatedAt: serverTimestamp(), createdAt: game.createdAt || serverTimestamp() },
+      { merge: true }
+    );
+  });
+  await batch.commit();
 }

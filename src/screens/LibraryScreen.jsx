@@ -1,0 +1,437 @@
+import { useMemo, useRef, useState } from "react";
+import { Check, Cloud, Download, LogIn, LogOut, Minus, Plus, Search, SlidersHorizontal, Upload, UserRound, X } from "lucide-react";
+import { TopBar } from "../components/TopBar";
+import { GameCard } from "../components/GameCard";
+import { EmptyState } from "../components/EmptyState";
+import { Modal } from "../components/ui/Modal";
+import { Chip } from "../components/ui/Chip";
+import { MeepleRow } from "../components/ui/Meeple";
+import { D12Glyph } from "../components/brand/D12Logo";
+import { curatedGuides } from "../data/curatedGuides";
+import { modeOptions, timeOptions } from "../data/options";
+import { isPlayable } from "../utils/gameUtils";
+
+const emptyFilters = { query: "", onlyPlayable: true, type: "Todos", mode: "Todos", time: "Todos" };
+
+export function PlayersStepper({ players, setPlayers, compact = false }) {
+  return (
+    <div className={`flex items-center justify-between gap-3 ${compact ? "" : "panel-felt px-3 py-2.5"}`}>
+      <div className="min-w-0">
+        <p className="eyebrow !text-[0.62rem]">Jugadores</p>
+        <div className="mt-1 hidden sm:block">
+          <MeepleRow count={players} />
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={() => setPlayers((p) => Math.max(1, p - 1))} className="btn btn-sm btn-icon" aria-label="Menos jugadores">
+          <Minus size={16} />
+        </button>
+        <span key={players} className="float-up w-9 text-center font-display text-3xl font-bold tabular-nums text-gold" aria-live="polite">
+          {players}
+        </span>
+        <button type="button" onClick={() => setPlayers((p) => Math.min(30, p + 1))} className="btn btn-sm btn-icon btn-gold" aria-label="Más jugadores">
+          <Plus size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function FilterGroup({ label, options, value, onChange }) {
+  return (
+    <div>
+      <p className="field-label">{label}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {["Todos", ...options].map((option) => (
+          <button key={option} type="button" onClick={() => onChange(option)} className={`chip !py-1.5 ${value === option ? "chip-active" : ""}`}>
+            {option}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Banner({ icon, title, children, actions }) {
+  return (
+    <div className="panel float-up flex flex-col gap-3 border-gold/35 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex gap-3">
+        <span className="text-2xl" aria-hidden="true">{icon}</span>
+        <div>
+          <p className="font-bold text-bone">{title}</p>
+          <p className="mt-0.5 text-sm leading-6 text-bone/65">{children}</p>
+        </div>
+      </div>
+      <div className="flex shrink-0 gap-2">{actions}</div>
+    </div>
+  );
+}
+
+function StarterPack({ onQuickAdd }) {
+  const [picked, setPicked] = useState(() => new Set());
+  const toggle = (id) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  return (
+    <div className="panel mt-4 p-4 sm:p-5">
+      <p className="eyebrow">Atajo</p>
+      <h3 className="mt-1 text-xl font-bold text-bone">¿Tenés alguno de estos? Ya traen la guía escrita</h3>
+      <p className="mt-1 text-sm text-bone/60">Marcá los que tengas y los sumamos de una.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {curatedGuides.map((game) => {
+          const on = picked.has(game.id);
+          return (
+            <button key={game.id} type="button" onClick={() => toggle(game.id)} className={`chip !px-3 !py-2 !text-sm ${on ? "chip-active" : ""}`} aria-pressed={on}>
+              {on ? <Check size={14} /> : <Plus size={14} />}
+              {game.name}
+            </button>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        disabled={!picked.size}
+        onClick={() => onQuickAdd(curatedGuides.filter((g) => picked.has(g.id)))}
+        className="btn btn-gold mt-4"
+      >
+        Sumar {picked.size || ""} {picked.size === 1 ? "juego" : "juegos"}
+      </button>
+    </div>
+  );
+}
+
+function AccountSheet({ open, onClose, user, onLogin, onLogout, onExport, onImport, gamesCount }) {
+  const fileRef = useRef(null);
+  return (
+    <Modal open={open} onClose={onClose} eyebrow="Tu cuenta" title={user ? user.displayName || "Jugador" : "Modo sin cuenta"} tone="panel">
+      <div className="panel-felt flex items-center gap-3 p-3">
+        {user?.photoURL ? (
+          <img src={user.photoURL} alt="" className="h-11 w-11 rounded-full border border-gold/40" referrerPolicy="no-referrer" />
+        ) : (
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gold/15 text-gold">
+            <UserRound size={20} />
+          </span>
+        )}
+        <div className="min-w-0 text-sm">
+          <p className="truncate font-bold text-bone">{user ? user.email : "Guardando en este navegador"}</p>
+          <p className="text-bone/55">
+            {gamesCount} {gamesCount === 1 ? "juego" : "juegos"} en tu biblioteca {user ? "· sincronizado ☁️" : ""}
+          </p>
+        </div>
+      </div>
+
+      {!user && (
+        <button type="button" onClick={onLogin} className="btn btn-gold mt-3 w-full">
+          <LogIn size={16} /> Entrar con Google para sincronizar
+        </button>
+      )}
+
+      <p className="field-label mt-5">Respaldo</p>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={onExport} className="btn">
+          <Download size={16} /> Exportar
+        </button>
+        <button type="button" onClick={() => fileRef.current?.click()} className="btn">
+          <Upload size={16} /> Importar
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onImport(file);
+            e.target.value = "";
+          }}
+        />
+      </div>
+      <p className="mt-2 text-xs leading-5 text-bone/50">Bajá un archivo con todos tus juegos, guías y notas. Sirve para pasarlos a otro dispositivo o cuenta.</p>
+
+      {user && (
+        <button type="button" onClick={onLogout} className="btn btn-quiet mt-5 w-full">
+          <LogOut size={16} /> Cerrar sesión
+        </button>
+      )}
+    </Modal>
+  );
+}
+
+export function LibraryScreen({
+  mode,
+  user,
+  onLogin,
+  onLogout,
+  onExport,
+  onImport,
+  players,
+  setPlayers,
+  games,
+  favs,
+  loading,
+  visibleGames,
+  filters,
+  setFilters,
+  onOpenGame,
+  onToggleFav,
+  onRoll,
+  onNavigate,
+  onQuickAdd,
+  legacyFavGames,
+  onRestoreLegacy,
+  onDismissLegacy,
+  pendingUpload,
+  onUploadLocal,
+  onDismissUpload,
+  recommendations,
+  onAddRecommendation,
+  onHideRecommendation,
+  onBoostRecommendation
+}) {
+  const [showFilters, setShowFilters] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const isFavs = mode === "favorites";
+
+  const typesInLibrary = useMemo(() => [...new Set(games.map((g) => g.type).filter(Boolean))].sort(), [games]);
+  const activeFilters = [filters.type, filters.mode, filters.time].filter((v) => v !== "Todos").length + (filters.onlyPlayable ? 0 : 1);
+  const set = (patch) => setFilters((prev) => ({ ...prev, ...patch }));
+  const playableCount = games.filter((g) => isPlayable(g, players)).length;
+  const libraryEmpty = !loading && games.length === 0;
+
+  return (
+    <>
+      <TopBar
+        right={
+          <>
+            <button type="button" onClick={onRoll} disabled={!games.length} className="btn btn-sm btn-gold" title="Elegir un juego al azar">
+              <D12Glyph className="h-5 w-5" label="" />
+              <span className="hidden sm:inline">Tirar el dado</span>
+              <span className="sm:hidden">Tirar</span>
+            </button>
+            <button type="button" onClick={() => setAccountOpen(true)} className="btn btn-sm btn-icon" aria-label="Cuenta y respaldo">
+              {user?.photoURL ? (
+                <img src={user.photoURL} alt="" className="h-7 w-7 rounded-full" referrerPolicy="no-referrer" />
+              ) : user ? (
+                <UserRound size={18} />
+              ) : (
+                <Cloud size={18} className="text-muted" />
+              )}
+            </button>
+          </>
+        }
+      />
+
+      <main className="mx-auto max-w-6xl space-y-4 px-4 pt-5 lg:px-6">
+        <section className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="eyebrow">{isFavs ? "Los de siempre" : "Tu estante"}</p>
+            <h1 className="mt-1 text-4xl font-bold leading-none text-bone sm:text-5xl">{isFavs ? "Favoritos" : "Mi biblioteca"}</h1>
+          </div>
+          {!libraryEmpty && (
+            <p className="text-sm font-semibold text-bone/60">
+              {isFavs ? `${favs.length} marcados` : `${games.length} ${games.length === 1 ? "juego" : "juegos"}`} ·{" "}
+              <span className="text-mint">{playableCount} entran con {players}</span>
+            </p>
+          )}
+        </section>
+
+        {pendingUpload.length > 0 && (
+          <Banner
+            icon="☁️"
+            title={`Tenés ${pendingUpload.length} ${pendingUpload.length === 1 ? "juego guardado" : "juegos guardados"} en este dispositivo`}
+            actions={
+              <>
+                <button type="button" onClick={onDismissUpload} className="btn btn-sm btn-quiet">Ahora no</button>
+                <button type="button" onClick={onUploadLocal} className="btn btn-sm btn-gold">Subir a mi cuenta</button>
+              </>
+            }
+          >
+            Los cargaste antes de iniciar sesión. Si los subís, vas a verlos en todos tus dispositivos.
+          </Banner>
+        )}
+
+        {legacyFavGames.length > 0 && (
+          <Banner
+            icon="📦"
+            title="Los juegos precargados ya no vienen por defecto"
+            actions={
+              <>
+                <button type="button" onClick={onDismissLegacy} className="btn btn-sm btn-quiet">Descartar</button>
+                <button type="button" onClick={onRestoreLegacy} className="btn btn-sm btn-gold">Sumarlos</button>
+              </>
+            }
+          >
+            Ahora cada biblioteca arranca vacía. Tenías {legacyFavGames.length} de esos en favoritos ({legacyFavGames.map((g) => g.name).join(", ")}). ¿Los sumamos a la tuya?
+          </Banner>
+        )}
+
+        {libraryEmpty ? (
+          <>
+            <EmptyState
+              icon="🗝️"
+              title="Tu estante está vacío"
+              actions={
+                <>
+                  <button type="button" onClick={() => onNavigate("add")} className="btn btn-gold">
+                    <Search size={16} /> Buscar en el catálogo
+                  </button>
+                  <button type="button" onClick={() => onNavigate("add")} className="btn">
+                    <Plus size={16} /> Cargar uno a mano
+                  </button>
+                </>
+              }
+            >
+              Sumá los juegos que tenés en casa. Hay un catálogo de más de 1.600 títulos para no tipear todo, y después podés escribir tu guía para cada uno.
+            </EmptyState>
+            <StarterPack onQuickAdd={onQuickAdd} />
+          </>
+        ) : (
+          <>
+            <section className="panel p-3 sm:p-4">
+              <div className="grid gap-3 lg:grid-cols-[minmax(0,300px)_1fr] lg:items-center">
+                <PlayersStepper players={players} setPlayers={setPlayers} />
+                <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gold/70" />
+                  <input
+                    value={filters.query}
+                    onChange={(e) => set({ query: e.target.value })}
+                    placeholder={isFavs ? "Buscar en favoritos..." : "Buscar en tu biblioteca..."}
+                    className="field !pl-10 !pr-10"
+                    aria-label="Buscar juego"
+                  />
+                  {filters.query && (
+                    <button type="button" onClick={() => set({ query: "" })} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-muted hover:text-bone" aria-label="Borrar búsqueda">
+                      <X size={16} />
+                    </button>
+                  )}
+                </div>
+                <button type="button" onClick={() => setShowFilters((v) => !v)} className={`btn shrink-0 ${showFilters || activeFilters ? "btn-mint" : ""}`} aria-expanded={showFilters} aria-label="Filtros">
+                  <SlidersHorizontal size={16} />
+                  <span className="hidden sm:inline">Filtros</span>
+                  {activeFilters > 0 && <span className="rounded-full bg-mint px-1.5 text-xs font-black text-ink">{activeFilters}</span>}
+                </button>
+                </div>
+              </div>
+
+              {showFilters && (
+                <div className="float-up mt-4 grid gap-4 border-t border-gold/15 pt-4 md:grid-cols-2">
+                  <div>
+                    <p className="field-label">Disponibilidad</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button type="button" onClick={() => set({ onlyPlayable: true })} className={`chip !py-1.5 ${filters.onlyPlayable ? "chip-active" : ""}`}>
+                        Solo los que entran con {players}
+                      </button>
+                      <button type="button" onClick={() => set({ onlyPlayable: false })} className={`chip !py-1.5 ${!filters.onlyPlayable ? "chip-active" : ""}`}>
+                        Todos
+                      </button>
+                    </div>
+                  </div>
+                  <FilterGroup label="Duración" options={timeOptions} value={filters.time} onChange={(time) => set({ time })} />
+                  <FilterGroup label="Modo" options={modeOptions} value={filters.mode} onChange={(mode) => set({ mode })} />
+                  {typesInLibrary.length > 1 && <FilterGroup label="Tipo" options={typesInLibrary} value={filters.type} onChange={(type) => set({ type })} />}
+                  <div className="md:col-span-2">
+                    <button type="button" onClick={() => setFilters(emptyFilters)} className="btn btn-sm btn-quiet">
+                      Limpiar filtros
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {loading && <p className="py-10 text-center font-display text-xl text-bone/50">Acomodando el estante…</p>}
+
+            {!loading && visibleGames.length === 0 && (
+              <EmptyState
+                icon={isFavs && !favs.length ? "⭐" : "🔍"}
+                title={isFavs && !favs.length ? "Todavía no marcaste favoritos" : "Nada por acá con esos filtros"}
+                actions={
+                  isFavs && !favs.length ? (
+                    <button type="button" onClick={() => onNavigate("library")} className="btn btn-gold">Ir a mi biblioteca</button>
+                  ) : (
+                    <button type="button" onClick={() => setFilters(emptyFilters)} className="btn btn-gold">Limpiar filtros</button>
+                  )
+                }
+              >
+                {isFavs && !favs.length
+                  ? "Tocá la estrella de los juegos que más salen y armá tu lista rápida para la próxima juntada."
+                  : `Probá cambiar la cantidad de jugadores (ahora ${players}) o sacar algún filtro.`}
+              </EmptyState>
+            )}
+
+            <section className="grid gap-4 pb-4 sm:grid-cols-2 xl:grid-cols-3">
+              {visibleGames.map((game, i) => (
+                <GameCard
+                  key={game.id}
+                  game={game}
+                  players={players}
+                  index={i}
+                  isFav={favs.includes(game.id)}
+                  onOpen={() => onOpenGame(game)}
+                  onToggleFav={onToggleFav}
+                />
+              ))}
+            </section>
+          </>
+        )}
+
+        {isFavs && recommendations.length > 0 && (
+          <section className="pb-6">
+            <div className="divider-ornament my-4 text-sm">✦</div>
+            <p className="eyebrow">El oráculo sugiere</p>
+            <h2 className="mt-1 text-3xl font-bold text-bone">También podrían gustarte</h2>
+            <p className="mt-1 text-sm text-bone/60">Según tus favoritos. Los del catálogo todavía no los tenés.</p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {recommendations.map((game, i) => {
+                const fromCatalog = game.recommendationSource === "catalog";
+                return (
+                  <GameCard
+                    key={`rec-${game.recommendationSource}-${game.id}`}
+                    game={game}
+                    players={players}
+                    index={i}
+                    onOpen={() => (fromCatalog ? onAddRecommendation(game) : onOpenGame(game))}
+                  >
+                    {game.recommendationReasons?.length > 0 && (
+                      <p className="mt-2 text-xs text-bone/55">
+                        Parecido en <span className="font-bold text-gold">{game.recommendationReasons.join(", ")}</span>
+                      </p>
+                    )}
+                    <div className="mt-3 flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      <Chip variant={fromCatalog ? "sky" : "ok"}>{fromCatalog ? "Del catálogo" : "Ya lo tenés"}</Chip>
+                      <button type="button" className="chip chip-gold" onClick={() => onBoostRecommendation(game)}>Más así</button>
+                      <button type="button" className="chip" onClick={() => onHideRecommendation(game)}>No me interesa</button>
+                    </div>
+                  </GameCard>
+                );
+              })}
+            </div>
+          </section>
+        )}
+      </main>
+
+      <AccountSheet
+        open={accountOpen}
+        onClose={() => setAccountOpen(false)}
+        user={user}
+        onLogin={() => {
+          setAccountOpen(false);
+          onLogin();
+        }}
+        onLogout={() => {
+          setAccountOpen(false);
+          onLogout();
+        }}
+        onExport={onExport}
+        onImport={onImport}
+        gamesCount={games.length}
+      />
+    </>
+  );
+}
+

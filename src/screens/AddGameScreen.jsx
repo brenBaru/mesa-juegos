@@ -1,94 +1,211 @@
-import { ArrowLeft, Save } from "lucide-react";
-import { Field, LabeledSelect, TextAreaField } from "../components/ui/FormFields";
-import { ToastMessage } from "../components/ui/ToastMessage";
+import { useMemo, useState } from "react";
+import { BookMarked, Check, Clock, Gauge, Plus, Search, Users } from "lucide-react";
+import { TopBar } from "../components/TopBar";
+import { GameForm, formToGame } from "../components/GameForm";
+import { EmptyState } from "../components/EmptyState";
+import { Chip } from "../components/ui/Chip";
+import { curatedGuides } from "../data/curatedGuides";
+import { emptyForm } from "../data/options";
+import { bestPlayersText, gameKey, isPlayable, normalizeKey, timeText, typeColor } from "../utils/gameUtils";
 
-export function AddGameScreen({
-  toast,
-  setScreen,
-  form,
-  setForm,
-  typeOptions,
-  modeOptions,
-  setupPlaceholder,
-  howToPlaceholder,
-  saveManualGame
-}) {
+function ResultRow({ game, owned, players, onAdd, onOpen, index }) {
+  const best = bestPlayersText(game);
+  const fits = isPlayable(game, players);
+  const [busy, setBusy] = useState(false);
+
   return (
-    <div translate="no" className="notranslate min-h-screen bg-[#031313] text-slate-100">
-      <ToastMessage toast={toast} />
-      <div className="mx-auto min-h-screen w-full max-w-6xl bg-[radial-gradient(circle_at_top_left,#0f766e_0,#062b2e_32%,#020617_75%)] pb-24 shadow-2xl">
-        <div className="sticky top-0 z-20 border-b border-cyan-400/20 bg-slate-950/90 px-3 py-3 backdrop-blur-xl sm:px-4 lg:px-6">
-          <button onClick={() => setScreen("home")} className="flex items-center gap-2 rounded-full bg-slate-800 px-3 py-2 text-sm font-bold text-emerald-300">
-            <ArrowLeft size={16} />
-            Volver
-          </button>
+    <li
+      className="panel float-up flex items-center gap-3 p-3 pl-4"
+      style={{ "--i": Math.min(index, 10), "--type": typeColor(game.type, game.level) }}
+    >
+      <span className="h-10 w-1 shrink-0 rounded-full" style={{ background: "rgb(var(--type))" }} />
+      <div className="min-w-0 flex-1">
+        <p translate="no" className="notranslate truncate font-display text-lg font-bold leading-tight text-bone">
+          {game.name}
+        </p>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          <Chip variant={fits ? "ok" : "default"}>
+            <Users size={11} /> {game.min}–{game.max}
+          </Chip>
+          <Chip>
+            <Clock size={11} /> {timeText(game)}
+          </Chip>
+          {best && <Chip variant="gold">Ideal {best}</Chip>}
+          {game.bggRating && (
+            <Chip variant="sky">
+              <Gauge size={11} /> {Number(game.bggRating).toFixed(1)}
+            </Chip>
+          )}
+          {game.curated && <Chip variant="purple">📜 Con guía</Chip>}
+        </div>
+      </div>
+      {owned ? (
+        <button type="button" onClick={() => onOpen(owned)} className="btn btn-sm btn-mint shrink-0">
+          <Check size={15} /> Lo tenés
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            await onAdd(game);
+            setBusy(false);
+          }}
+          className="btn btn-sm btn-gold shrink-0"
+        >
+          <Plus size={15} /> Sumar
+        </button>
+      )}
+    </li>
+  );
+}
 
-          <div className="mt-3 rounded-[1.5rem] border border-cyan-400/20 bg-slate-950/45 p-4 shadow-xl shadow-cyan-950/20 sm:mt-5 sm:rounded-[2rem] sm:p-5">
-            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-emerald-300 sm:text-xs sm:tracking-[0.22em]">Nuevo juego</p>
-            <h1 className="mt-1 text-2xl font-black text-white sm:mt-2 sm:text-3xl">Agregar juego</h1>
-            <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-300 sm:mt-2 sm:text-sm sm:leading-6">
-              Cargá un juego manualmente, importalo desde el catálogo o dejá preparada una guía rápida para explicar la partida.
-            </p>
-          </div>
+export function AddGameScreen({ games, catalog, catalogState, players, onAdd, onCreate, onOpenGame }) {
+  const [tab, setTab] = useState("catalog");
+  const [query, setQuery] = useState("");
+  const [onlyFits, setOnlyFits] = useState(false);
+  const [form, setForm] = useState({ ...emptyForm });
+  const [saving, setSaving] = useState(false);
+
+  const ownedByKey = useMemo(() => new Map(games.map((g) => [gameKey(g), g])), [games]);
+
+  const pool = useMemo(() => {
+    const curated = curatedGuides.map((g) => ({ ...g, curated: true }));
+    const curatedKeys = new Set(curated.map(gameKey));
+    return [...curated, ...catalog.filter((g) => !curatedKeys.has(gameKey(g)))];
+  }, [catalog]);
+
+  const results = useMemo(() => {
+    const q = normalizeKey(query).replace(/-/g, " ");
+    let list = pool;
+    if (q.length >= 2) {
+      const words = q.split(" ").filter(Boolean);
+      list = pool
+        .map((g) => {
+          const name = normalizeKey(g.name).replace(/-/g, " ");
+          const score = name.startsWith(q) ? 0 : name.includes(q) ? 1 : words.every((w) => name.includes(w)) ? 2 : 9;
+          return { g, score };
+        })
+        .filter((x) => x.score < 9)
+        .sort((a, b) => a.score - b.score)
+        .map((x) => x.g);
+    } else {
+      list = pool.filter((g) => !g.curated);
+    }
+    if (onlyFits) list = list.filter((g) => isPlayable(g, players));
+    return list.slice(0, 30);
+  }, [pool, query, onlyFits, players]);
+
+  const createManual = async () => {
+    if (!form.name.trim()) return;
+    setSaving(true);
+    try {
+      await onCreate(formToGame(form));
+      setForm({ ...emptyForm });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const browsing = normalizeKey(query).length < 2;
+
+  return (
+    <>
+      <TopBar />
+      <main className="mx-auto max-w-4xl space-y-4 px-4 pt-5 lg:px-6">
+        <section>
+          <p className="eyebrow">Nuevo en el estante</p>
+          <h1 className="mt-1 text-4xl font-bold leading-none text-bone sm:text-5xl">Agregar juego</h1>
+        </section>
+
+        <div className="panel-felt grid grid-cols-2 gap-1 p-1" role="tablist">
+          {[
+            ["catalog", "Buscar en catálogo", Search],
+            ["manual", "Cargar a mano", BookMarked]
+          ].map(([id, label, Icon]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`tab !flex-row !justify-center !gap-2 !py-2.5 !text-sm ${tab === id ? "tab-on" : ""}`}>
+              <Icon size={16} /> {label}
+            </button>
+          ))}
         </div>
 
-        <main className="grid gap-3 p-3 sm:gap-4 sm:p-4 lg:grid-cols-[0.8fr_1.2fr] lg:p-6">
-          <aside className="space-y-4">
-            <button
-              onClick={() => setScreen("import")}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-cyan-400 px-3 py-3 text-sm font-black text-slate-950 shadow-lg shadow-cyan-950/25 sm:rounded-3xl sm:py-4"
-            >
-              Importar desde catálogo
-            </button>
-
-            <div className="rounded-[2rem] border border-emerald-400/25 bg-emerald-400/10 p-4 text-sm leading-6 text-emerald-50">
-              <b>Tip:</b> si el juego está en el catálogo, conviene importarlo primero y después completar preparación o reglas manualmente.
+        {tab === "catalog" ? (
+          <>
+            <div className="panel p-3 sm:p-4">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gold/70" />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Ej: Catan, Dixit, Azul…"
+                  className="field !pl-10"
+                  aria-label="Buscar en el catálogo"
+                />
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <button type="button" onClick={() => setOnlyFits((v) => !v)} className={`chip !py-1.5 ${onlyFits ? "chip-active" : ""}`}>
+                  Solo los que entran con {players}
+                </button>
+                <span className="text-xs font-semibold text-bone/50">
+                  {catalogState === "ready" ? `${pool.length.toLocaleString("es-AR")} juegos en el catálogo` : catalogState === "error" ? "No se pudo cargar el catálogo" : "Cargando catálogo…"}
+                </span>
+              </div>
             </div>
 
-            <div className="rounded-[2rem] border border-slate-700 bg-slate-950/70 p-4 text-sm leading-6 text-slate-300">
-              <p className="font-black text-white">Datos mínimos</p>
-              <p className="mt-1">Nombre, jugadores, duración y tipo alcanzan para que aparezca en la lista principal.</p>
+            {browsing && <p className="eyebrow !text-bone/50">Los mejor rankeados</p>}
+
+            {results.length > 0 ? (
+              <ul className="space-y-2.5">
+                {results.map((game, i) => (
+                  <ResultRow
+                    key={`${game.curated ? "cur" : "cat"}-${game.id}`}
+                    game={game}
+                    index={i}
+                    players={players}
+                    owned={ownedByKey.get(gameKey(game))}
+                    onAdd={onAdd}
+                    onOpen={onOpenGame}
+                  />
+                ))}
+              </ul>
+            ) : (
+              catalogState !== "loading" && (
+                <EmptyState
+                  icon="🧭"
+                  title={query.trim() ? `No encontramos «${query.trim()}»` : "Nada con ese filtro"}
+                  actions={
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm({ ...emptyForm, name: query.trim() });
+                        setTab("manual");
+                      }}
+                      className="btn btn-gold"
+                    >
+                      <Plus size={16} /> Cargarlo a mano
+                    </button>
+                  }
+                >
+                  Puede estar con otro nombre (probá en inglés) o no estar en el catálogo.
+                </EmptyState>
+              )
+            )}
+          </>
+        ) : (
+          <section className="panel p-4 sm:p-5">
+            <p className="text-sm leading-6 text-bone/65">
+              Con nombre, jugadores y duración ya aparece en tu biblioteca. La guía la podés escribir ahora o más adelante.
+            </p>
+            <div className="mt-4">
+              <GameForm form={form} setForm={setForm} />
             </div>
-          </aside>
-
-          <section className="space-y-3 rounded-[1.5rem] border border-slate-700/80 bg-slate-950/65 p-3 shadow-2xl shadow-slate-950/30 sm:space-y-4 sm:rounded-[2rem] sm:p-4 lg:p-5">
-            <div className="grid gap-3 lg:grid-cols-2">
-              <Field label="Nombre del juego" value={form.name} onChange={(value) => setForm({ ...form, name: value })} placeholder="Ej: Codenames" />
-              <Field label="Edad sugerida" value={form.age} onChange={(value) => setForm({ ...form, age: value })} placeholder="Ej: 10+" />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Field label="Mín. jugadores" type="number" value={form.min} onChange={(value) => setForm({ ...form, min: value })} />
-              <Field label="Máx. jugadores" type="number" value={form.max} onChange={(value) => setForm({ ...form, max: value })} />
-              <Field label="Tiempo mín." type="number" value={form.timeMin} onChange={(value) => setForm({ ...form, timeMin: value })} />
-              <Field label="Tiempo máx." type="number" value={form.timeMax} onChange={(value) => setForm({ ...form, timeMax: value })} />
-            </div>
-
-            <div className="grid gap-3 lg:grid-cols-3">
-              <LabeledSelect label="Tipo" value={form.type} onChange={(value) => setForm({ ...form, type: value })} options={typeOptions.filter((x) => x !== "Todos")} />
-              <LabeledSelect label="Modo" value={form.mode} onChange={(value) => setForm({ ...form, mode: value })} options={modeOptions.filter((x) => x !== "Todos")} />
-              <LabeledSelect label="Dificultad" value={form.level} onChange={(value) => setForm({ ...form, level: value })} options={["Bajo", "Medio", "Alto"]} />
-            </div>
-
-            <Field label="Resumen" value={form.vibe} onChange={(value) => setForm({ ...form, vibe: value })} placeholder="Ej: Deducción rápida por equipos" />
-
-            <div className="grid gap-3 lg:grid-cols-2">
-              <Field label="Link a video" value={form.videoUrl} onChange={(value) => setForm({ ...form, videoUrl: value })} placeholder="Opcional" />
-              <Field label="Link a instructivo/reglas" value={form.rulesUrl} onChange={(value) => setForm({ ...form, rulesUrl: value })} placeholder="Opcional" />
-            </div>
-
-            <div className="grid gap-3 lg:grid-cols-2">
-              <TextAreaField label="Preparación" value={form.setupText} onChange={(value) => setForm({ ...form, setupText: value })} placeholder={setupPlaceholder} />
-              <TextAreaField label="Cómo se juega" value={form.howToText} onChange={(value) => setForm({ ...form, howToText: value })} placeholder={howToPlaceholder} />
-            </div>
-
-            <button onClick={saveManualGame} className="flex w-full items-center justify-center gap-2 rounded-3xl bg-emerald-400 px-3 py-4 text-sm font-black text-slate-950 shadow-lg shadow-emerald-950/25">
-              <Save size={18} />
-              Guardar juego
+            <button type="button" onClick={createManual} disabled={saving || !form.name.trim()} className="btn btn-gold mt-5 w-full !min-h-[52px]">
+              {saving ? "Guardando…" : "Guardar juego"}
             </button>
           </section>
-        </main>
-      </div>
-    </div>
+        )}
+      </main>
+    </>
   );
 }
