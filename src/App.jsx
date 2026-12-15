@@ -21,7 +21,6 @@ const LS = {
   games: "mesa-juegos-custom",
   favs: "mesa-juegos-favs",
   feedback: "mesa-juegos-recommendation-feedback",
-  players: "mesa-juegos-players",
   offline: "mesa-juegos-offline",
   legacyDismissed: "mesa-juegos-legacy-dismissed",
   uploadDismissed: "mesa-juegos-upload-dismissed"
@@ -58,13 +57,14 @@ function urlForRoute(route) {
   return "/";
 }
 
-export const emptyFilters = { query: "", onlyPlayable: true, type: "Todos", mode: "Todos", time: "Todos" };
+export const emptyFilters = { query: "", type: "Todos", mode: "Todos", time: "Todos" };
 
 export default function App() {
   const { user, authLoading, loginGoogle, logout } = useAuth();
   const [route, setRoute] = useState(routeFromUrl);
   const [offline, setOffline] = useState(() => readLS(LS.offline, false));
-  const [players, setPlayers] = useState(() => readLS(LS.players, 4));
+  // null = sin filtro: se ven todos los juegos hasta que se elige una cantidad.
+  const [players, setPlayers] = useState(null);
   const [filters, setFilters] = useState(emptyFilters);
   const [toast, setToast] = useState(null);
   const [diceOpen, setDiceOpen] = useState(false);
@@ -108,7 +108,6 @@ export default function App() {
   }, []);
 
   /* ── Persistencia local ── */
-  useEffect(() => writeLS(LS.players, players), [players]);
   useEffect(() => writeLS(LS.feedback, feedback), [feedback]);
   useEffect(() => writeLS(LS.offline, offline), [offline]);
   useEffect(() => {
@@ -280,15 +279,15 @@ export default function App() {
     const q = filters.query.trim().toLowerCase();
     return games
       .filter((g) => route.screen !== "favorites" || favs.includes(g.id))
-      .filter((g) => !filters.onlyPlayable || isPlayable(g, players))
+      .filter((g) => isPlayable(g, players))
       .filter((g) => filters.type === "Todos" || g.type === filters.type)
       .filter((g) => filters.mode === "Todos" || g.mode === filters.mode)
       .filter((g) => filters.time === "Todos" || timeLabel(g) === filters.time)
       .filter((g) => !q || `${g.name} ${g.type} ${g.mode} ${g.vibe}`.toLowerCase().includes(q))
-      .sort((a, b) => Number(isPlayable(b, players)) - Number(isPlayable(a, players)) || a.name.localeCompare(b.name));
+      .sort((a, b) => a.name.localeCompare(b.name));
   }, [games, favs, players, filters, route.screen]);
 
-  const diceCandidates = useMemo(() => visibleGames.filter((g) => isPlayable(g, players)), [visibleGames, players]);
+  const diceCandidates = visibleGames;
 
   const recommendations = useMemo(
     () =>

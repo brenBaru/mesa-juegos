@@ -11,25 +11,52 @@ import { curatedGuides } from "../data/curatedGuides";
 import { modeOptions, timeOptions } from "../data/options";
 import { isPlayable } from "../utils/gameUtils";
 
-const emptyFilters = { query: "", onlyPlayable: true, type: "Todos", mode: "Todos", time: "Todos" };
+const emptyFilters = { query: "", type: "Todos", mode: "Todos", time: "Todos" };
 
+/* Cantidad de jugadores: arranca en «Todos» (sin filtro). Con + / − se elige un número
+   y la lista se filtra; bajando de 1 o tocando «Todos» se vuelve a ver todo. */
 export function PlayersStepper({ players, setPlayers, compact = false }) {
+  const active = players !== null && players !== undefined;
   return (
     <div className={`flex items-center justify-between gap-3 ${compact ? "" : "panel-felt px-3 py-2.5"}`}>
       <div className="min-w-0">
         <p className="eyebrow !text-[0.62rem]">Jugadores</p>
-        <div className="mt-1 hidden sm:block">
-          <MeepleRow count={players} />
-        </div>
+        {active ? (
+          <div className="mt-1 flex items-center gap-2">
+            <span className="hidden sm:block">
+              <MeepleRow count={players} />
+            </span>
+            <button type="button" onClick={() => setPlayers(null)} className="chip !py-0.5 !text-[0.68rem]">
+              <X size={11} /> Ver todos
+            </button>
+          </div>
+        ) : (
+          <p className="mt-1 text-xs text-bone/50">Elegí cuántos son para filtrar</p>
+        )}
       </div>
       <div className="flex items-center gap-2">
-        <button type="button" onClick={() => setPlayers((p) => Math.max(1, p - 1))} className="btn btn-sm btn-icon" aria-label="Menos jugadores">
+        <button
+          type="button"
+          disabled={!active}
+          onClick={() => setPlayers((p) => (p <= 1 ? null : p - 1))}
+          className="btn btn-sm btn-icon"
+          aria-label="Menos jugadores"
+        >
           <Minus size={16} />
         </button>
-        <span key={players} className="float-up w-9 text-center font-display text-3xl font-bold tabular-nums text-gold" aria-live="polite">
-          {players}
+        <span
+          key={String(players)}
+          className={`float-up text-center font-display font-bold tabular-nums ${active ? "w-9 text-3xl text-gold" : "w-14 text-lg text-bone/70"}`}
+          aria-live="polite"
+        >
+          {active ? players : "Todos"}
         </span>
-        <button type="button" onClick={() => setPlayers((p) => Math.min(30, p + 1))} className="btn btn-sm btn-icon btn-gold" aria-label="Más jugadores">
+        <button
+          type="button"
+          onClick={() => setPlayers((p) => (p === null || p === undefined ? 2 : Math.min(30, p + 1)))}
+          className="btn btn-sm btn-icon btn-gold"
+          aria-label="Más jugadores"
+        >
           <Plus size={16} />
         </button>
       </div>
@@ -198,9 +225,10 @@ export function LibraryScreen({
   const isFavs = mode === "favorites";
 
   const typesInLibrary = useMemo(() => [...new Set(games.map((g) => g.type).filter(Boolean))].sort(), [games]);
-  const activeFilters = [filters.type, filters.mode, filters.time].filter((v) => v !== "Todos").length + (filters.onlyPlayable ? 0 : 1);
+  const activeFilters = [filters.type, filters.mode, filters.time].filter((v) => v !== "Todos").length;
   const set = (patch) => setFilters((prev) => ({ ...prev, ...patch }));
   const playableCount = games.filter((g) => isPlayable(g, players)).length;
+  const hasPlayers = players !== null && players !== undefined;
   const libraryEmpty = !loading && games.length === 0;
 
   return (
@@ -234,8 +262,12 @@ export function LibraryScreen({
           </div>
           {!libraryEmpty && (
             <p className="text-sm font-semibold text-bone/60">
-              {isFavs ? `${favs.length} marcados` : `${games.length} ${games.length === 1 ? "juego" : "juegos"}`} ·{" "}
-              <span className="text-mint">{playableCount} entran con {players}</span>
+              {isFavs ? `${favs.length} marcados` : `${games.length} ${games.length === 1 ? "juego" : "juegos"}`}
+              {hasPlayers && (
+                <>
+                  {" "}· <span className="text-mint">{playableCount} entran con {players}</span>
+                </>
+              )}
             </p>
           )}
         </section>
@@ -321,17 +353,6 @@ export function LibraryScreen({
 
               {showFilters && (
                 <div className="float-up mt-4 grid gap-4 border-t border-gold/15 pt-4 md:grid-cols-2">
-                  <div>
-                    <p className="field-label">Disponibilidad</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button type="button" onClick={() => set({ onlyPlayable: true })} className={`chip !py-1.5 ${filters.onlyPlayable ? "chip-active" : ""}`}>
-                        Solo los que entran con {players}
-                      </button>
-                      <button type="button" onClick={() => set({ onlyPlayable: false })} className={`chip !py-1.5 ${!filters.onlyPlayable ? "chip-active" : ""}`}>
-                        Todos
-                      </button>
-                    </div>
-                  </div>
                   <FilterGroup label="Duración" options={timeOptions} value={filters.time} onChange={(time) => set({ time })} />
                   <FilterGroup label="Modo" options={modeOptions} value={filters.mode} onChange={(mode) => set({ mode })} />
                   {typesInLibrary.length > 1 && <FilterGroup label="Tipo" options={typesInLibrary} value={filters.type} onChange={(type) => set({ type })} />}
@@ -354,13 +375,24 @@ export function LibraryScreen({
                   isFavs && !favs.length ? (
                     <button type="button" onClick={() => onNavigate("library")} className="btn btn-gold">Ir a mi biblioteca</button>
                   ) : (
-                    <button type="button" onClick={() => setFilters(emptyFilters)} className="btn btn-gold">Limpiar filtros</button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilters(emptyFilters);
+                        setPlayers(null);
+                      }}
+                      className="btn btn-gold"
+                    >
+                      Ver todos mis juegos
+                    </button>
                   )
                 }
               >
                 {isFavs && !favs.length
                   ? "Tocá la estrella de los juegos que más salen y armá tu lista rápida para la próxima juntada."
-                  : `Probá cambiar la cantidad de jugadores (ahora ${players}) o sacar algún filtro.`}
+                  : hasPlayers
+                    ? `Ninguno entra con ${players} jugadores con estos filtros. Probá otra cantidad o tocá «Ver todos».`
+                    : "Probá con otra búsqueda o sacá algún filtro."}
               </EmptyState>
             )}
 

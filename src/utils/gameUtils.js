@@ -13,7 +13,9 @@ export function timeLabel(game) {
   return "Largo";
 }
 
+/* players = null significa «sin filtro de jugadores»: entra todo. */
 export function isPlayable(game, players) {
+  if (players === null || players === undefined || players === "") return true;
   return Number(players) >= Number(game.min) && Number(players) <= Number(game.max);
 }
 

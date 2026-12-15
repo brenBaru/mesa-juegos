@@ -6,6 +6,7 @@ import { bestPlayersText, cardTilt, cleanVibe, gameTags, hasGuide, isPlayable, t
 export function GameCard({ game, players, index = 0, isFav, onOpen, onToggleFav, children, hideStatus = false }) {
   const [popKey, setPopKey] = useState(0);
   const canPlay = isPlayable(game, players);
+  const showStatus = !hideStatus && players !== null && players !== undefined;
   const tags = gameTags(game);
   const vibe = cleanVibe(game.vibe);
   const best = bestPlayersText(game);
@@ -16,7 +17,7 @@ export function GameCard({ game, players, index = 0, isFav, onOpen, onToggleFav,
       tabIndex={0}
       onClick={onOpen}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen?.())}
-      className={`game-card deal-in group ${canPlay || hideStatus ? "" : "is-off"}`}
+      className={`game-card deal-in group ${canPlay || !showStatus ? "" : "is-off"}`}
       style={{ "--type": typeColor(game.type, game.level), "--tilt": cardTilt(game), "--i": index }}
     >
       <div className="flex items-start justify-between gap-3">
@@ -54,7 +55,7 @@ export function GameCard({ game, players, index = 0, isFav, onOpen, onToggleFav,
       {children}
 
       <div className="mt-auto flex flex-wrap gap-1.5 pt-4">
-        {!hideStatus && (
+        {showStatus && (
           <Chip variant={canPlay ? "ok" : "danger"}>{canPlay ? `Entra con ${players}` : `No entra con ${players}`}</Chip>
         )}
         <Chip>
