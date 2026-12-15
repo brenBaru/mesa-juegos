@@ -3,10 +3,12 @@ import { useAuth } from "./hooks/useAuth";
 import { deleteGame, setFavs as saveFavsToFirestore, subscribeFavs, subscribeGames, upsertGame, upsertGames } from "./data/firestoreGames";
 import { curatedGuides } from "./data/curatedGuides";
 import { APP_NAME } from "./data/options";
+import { AI_PROMPT } from "./data/aiPrompt";
 import { subscribeMyLibraries } from "./data/sharedLibraries";
 import { ToastMessage } from "./components/ui/ToastMessage";
 import { BottomNav } from "./components/BottomNav";
 import { DiceRoller } from "./components/DiceRoller";
+import { CatalogGameSheet } from "./components/CatalogGameSheet";
 import { LoginScreen } from "./screens/LoginScreen";
 import { LibraryScreen } from "./screens/LibraryScreen";
 import { DetailScreen } from "./screens/DetailScreen";
@@ -68,6 +70,7 @@ export default function App() {
   const [filters, setFilters] = useState(emptyFilters);
   const [toast, setToast] = useState(null);
   const [diceOpen, setDiceOpen] = useState(false);
+  const [preview, setPreview] = useState(null); // { game, withFeedback }
 
   const [localGames, setLocalGames] = useState(() => readLS(LS.games, []));
   const [localFavs, setLocalFavs] = useState(() => readLS(LS.favs, []));
@@ -189,7 +192,10 @@ export default function App() {
     async (game) => {
       if (user) {
         await deleteGame(user.uid, game.id);
-        await saveFavsToFirestore(user.uid, favs.filter((id) => id !== game.id));
+        await saveFavsToFirestore(
+          user.uid,
+          favs.filter((id) => id !== game.id)
+        );
       } else {
         setLocalGames((prev) => prev.filter((g) => g.id !== game.id));
         setLocalFavs((prev) => prev.filter((id) => id !== game.id));
@@ -310,15 +316,31 @@ export default function App() {
 
   const boostRecommendation = (game) => {
     const key = getRecommendationKey(game);
-    setFeedback((prev) => ({ hidden: prev.hidden.filter((k) => k !== key), boosted: [...new Set([...prev.boosted, key])] }));
-    showToast("Vamos a sugerir más parecidos.", "🔮");
+    const already = feedback.boosted.includes(key);
+    setFeedback((prev) => ({
+      hidden: prev.hidden.filter((k) => k !== key),
+      boosted: already ? prev.boosted.filter((k) => k !== key) : [...new Set([...prev.boosted, key])]
+    }));
+    showToast(already ? "Ok, lo sacamos de tus «más así»." : `Vamos a sugerir más parecidos a ${game.name}.`, already ? "↩️" : "👍");
   };
 
-  /* ── Respaldo JSON ── */
+  const boostedKeys = useMemo(() => new Set(feedback.boosted), [feedback.boosted]);
+
+  /* ── Respaldo JSON (pensado también para completarlo con una IA y volver a importarlo) ── */
   const exportBackup = () => {
-    const blob = new Blob([JSON.stringify({ app: "roll-for-game", version: 2, exportedAt: new Date().toISOString(), games, favs }, null, 2)], {
-      type: "application/json"
+    const clean = games.map((g) => {
+      const { createdAt, updatedAt, custom, ...rest } = g; // eslint-disable-line no-unused-vars
+      return rest;
     });
+    const payload = {
+      app: "roll-for-game",
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      instrucciones_para_ia: AI_PROMPT,
+      favs,
+      games: clean
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -329,19 +351,53 @@ export default function App() {
 
   const importBackup = async (file) => {
     try {
-      const data = JSON.parse(await file.text());
+      // Tolerante con lo que devuelven las IAs: bloques ```json, texto alrededor, lista suelta.
+      const raw = (await file.text()).replace(/```(?:json)?/gi, "");
+      const first = raw.search(/[[{]/);
+      const last = Math.max(raw.lastIndexOf("}"), raw.lastIndexOf("]"));
+      const data = JSON.parse(raw.slice(first, last + 1));
       const list = (Array.isArray(data) ? data : data.games || []).filter((g) => g && g.name);
       if (!list.length) throw new Error("vacío");
-      await saveGames(list.map((g, i) => toLibraryGame({ ...g, id: g.id || `custom-${Date.now()}-${i}` })));
+
+      const byId = new Map(games.map((g) => [g.id, g]));
+      const byKey = new Map(games.map((g) => [gameKey(g), g]));
+      let updated = 0;
+      const merged = list.map((incoming, i) => {
+        const existing = byId.get(incoming.id) || byKey.get(gameKey(incoming));
+        if (existing) {
+          updated += 1;
+          const next = toLibraryGame({ ...existing, ...incoming, id: existing.id });
+          next.personalNotes = incoming.personalNotes || existing.personalNotes || "";
+          return next;
+        }
+        return toLibraryGame({ ...incoming, id: incoming.id || `custom-${Date.now()}-${i}` });
+      });
+
+      await saveGames(merged);
       if (Array.isArray(data.favs) && data.favs.length) {
-        const merged = [...new Set([...favs, ...data.favs])];
-        if (user) await saveFavsToFirestore(user.uid, merged);
-        else setLocalFavs(merged);
+        const mergedFavs = [...new Set([...favs, ...data.favs])];
+        if (user) await saveFavsToFirestore(user.uid, mergedFavs);
+        else setLocalFavs(mergedFavs);
       }
-      showToast(`Importamos ${list.length} juegos.`, "📦");
+      const created = merged.length - updated;
+      showToast(
+        [updated && `${updated} ${updated === 1 ? "juego actualizado" : "juegos actualizados"}`, created && `${created} ${created === 1 ? "nuevo" : "nuevos"}`]
+          .filter(Boolean)
+          .join(" · ") + ".",
+        "📦"
+      );
     } catch (error) {
       console.error(error);
-      showToast("Ese archivo no parece un respaldo de Roll For Game.", "⚠️");
+      showToast("No pudimos leer ese archivo. Tiene que ser el JSON de Roll For Game.", "⚠️");
+    }
+  };
+
+  const copyAiPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(AI_PROMPT);
+      showToast("Instrucciones copiadas. Pegalas junto con el archivo.", "🤖");
+    } catch {
+      window.prompt("Copiá estas instrucciones:", AI_PROMPT);
     }
   };
 
@@ -430,16 +486,11 @@ export default function App() {
           navigate({ screen: "detail", gameId: game.id }, { replace: true });
         }}
         onOpenGame={openGame}
+        onPreviewGame={(game) => setPreview({ game })}
       />
     );
   } else if (route.screen === "groups") {
-    content = (
-      <LibrariesScreen
-        {...common}
-        myLibraries={myLibraries}
-        onOpenLibrary={(libId) => navigate({ screen: "group", libId })}
-      />
-    );
+    content = <LibrariesScreen {...common} myLibraries={myLibraries} onOpenLibrary={(libId) => navigate({ screen: "group", libId })} />;
   } else if (route.screen === "group") {
     content = (
       <SharedLibraryScreen
@@ -487,7 +538,10 @@ export default function App() {
         onUploadLocal={uploadLocal}
         onDismissUpload={dismissUpload}
         recommendations={recommendations}
-        onAddRecommendation={(game) => addToMyLibrary(game, { open: true })}
+        onPreviewGame={(game) => setPreview({ game, withFeedback: true })}
+        onBrowseCatalog={() => goTab("add")}
+        onCopyAiPrompt={copyAiPrompt}
+        boostedKeys={boostedKeys}
         onHideRecommendation={hideRecommendation}
         onBoostRecommendation={boostRecommendation}
       />
@@ -501,6 +555,22 @@ export default function App() {
       <ToastMessage toast={toast} />
       {content}
       {showNav && <BottomNav screen={route.screen} onNavigate={goTab} />}
+      {preview && (
+        <CatalogGameSheet
+          game={preview.game}
+          players={players}
+          owned={games.find((g) => gameKey(g) === gameKey(preview.game))}
+          boosted={boostedKeys.has(getRecommendationKey(preview.game))}
+          onClose={() => setPreview(null)}
+          onAdd={(game) => addToMyLibrary(game)}
+          onOpenOwned={(game) => {
+            setPreview(null);
+            openGame(game);
+          }}
+          onMoreLike={preview.withFeedback ? () => boostRecommendation(preview.game) : null}
+          onNotInterested={preview.withFeedback ? () => hideRecommendation(preview.game) : null}
+        />
+      )}
       <DiceRoller
         open={diceOpen}
         candidates={diceCandidates}

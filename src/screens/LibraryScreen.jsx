@@ -10,6 +10,7 @@ import { D12Glyph } from "../components/brand/D12Logo";
 import { curatedGuides } from "../data/curatedGuides";
 import { modeOptions, timeOptions } from "../data/options";
 import { isPlayable } from "../utils/gameUtils";
+import { getRecommendationKey } from "../utils/recommendationUtils";
 
 const emptyFilters = { query: "", type: "Todos", mode: "Todos", time: "Todos" };
 
@@ -83,7 +84,9 @@ function Banner({ icon, title, children, actions }) {
   return (
     <div className="panel float-up flex flex-col gap-3 border-gold/35 p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex gap-3">
-        <span className="text-2xl" aria-hidden="true">{icon}</span>
+        <span className="text-2xl" aria-hidden="true">
+          {icon}
+        </span>
         <div>
           <p className="font-bold text-bone">{title}</p>
           <p className="mt-0.5 text-sm leading-6 text-bone/65">{children}</p>
@@ -113,26 +116,27 @@ function StarterPack({ onQuickAdd }) {
         {curatedGuides.map((game) => {
           const on = picked.has(game.id);
           return (
-            <button key={game.id} type="button" onClick={() => toggle(game.id)} className={`chip !px-3 !py-2 !text-sm ${on ? "chip-active" : ""}`} aria-pressed={on}>
+            <button
+              key={game.id}
+              type="button"
+              onClick={() => toggle(game.id)}
+              className={`chip !px-3 !py-2 !text-sm ${on ? "chip-active" : ""}`}
+              aria-pressed={on}
+            >
               {on ? <Check size={14} /> : <Plus size={14} />}
               {game.name}
             </button>
           );
         })}
       </div>
-      <button
-        type="button"
-        disabled={!picked.size}
-        onClick={() => onQuickAdd(curatedGuides.filter((g) => picked.has(g.id)))}
-        className="btn btn-gold mt-4"
-      >
+      <button type="button" disabled={!picked.size} onClick={() => onQuickAdd(curatedGuides.filter((g) => picked.has(g.id)))} className="btn btn-gold mt-4">
         Sumar {picked.size || ""} {picked.size === 1 ? "juego" : "juegos"}
       </button>
     </div>
   );
 }
 
-function AccountSheet({ open, onClose, user, onLogin, onLogout, onExport, onImport, gamesCount }) {
+function AccountSheet({ open, onClose, user, onLogin, onLogout, onExport, onImport, onCopyAiPrompt, gamesCount }) {
   const fileRef = useRef(null);
   return (
     <Modal open={open} onClose={onClose} eyebrow="Tu cuenta" title={user ? user.displayName || "Jugador" : "Modo sin cuenta"} tone="panel">
@@ -178,7 +182,26 @@ function AccountSheet({ open, onClose, user, onLogin, onLogout, onExport, onImpo
           }}
         />
       </div>
-      <p className="mt-2 text-xs leading-5 text-bone/50">Bajá un archivo con todos tus juegos, guías y notas. Sirve para pasarlos a otro dispositivo o cuenta.</p>
+      <p className="mt-2 text-xs leading-5 text-bone/50">
+        Bajá un archivo con todos tus juegos, guías y notas. Sirve para pasarlos a otro dispositivo o cuenta.
+      </p>
+
+      <div className="mt-4 rounded-2xl border border-sky/25 bg-sky/5 p-4">
+        <p className="font-bold text-bone">🤖 Completar datos con una IA</p>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm leading-6 text-bone/70">
+          <li>
+            Tocá <b>Exportar</b> (el archivo ya trae las instrucciones adentro).
+          </li>
+          <li>Subilo a Claude u otra IA y pedile que complete lo que falta. Si querés, pegá también las instrucciones.</li>
+          <li>
+            Guardá el JSON que te devuelve y tocá <b>Importar</b>: actualiza tus juegos sin duplicarlos.
+          </li>
+        </ol>
+        <button type="button" onClick={onCopyAiPrompt} className="btn btn-sm mt-3 w-full">
+          Copiar instrucciones para la IA
+        </button>
+        <p className="mt-2 text-xs leading-5 text-bone/50">Revisá las guías después: una IA puede equivocarse con reglas de juegos poco conocidos.</p>
+      </div>
 
       {user && (
         <button type="button" onClick={onLogout} className="btn btn-quiet mt-5 w-full">
@@ -216,7 +239,10 @@ export function LibraryScreen({
   onUploadLocal,
   onDismissUpload,
   recommendations,
-  onAddRecommendation,
+  onPreviewGame,
+  onBrowseCatalog,
+  onCopyAiPrompt,
+  boostedKeys,
   onHideRecommendation,
   onBoostRecommendation
 }) {
@@ -261,14 +287,23 @@ export function LibraryScreen({
             <h1 className="mt-1 text-4xl font-bold leading-none text-bone sm:text-5xl">{isFavs ? "Favoritos" : "Mi biblioteca"}</h1>
           </div>
           {!libraryEmpty && (
-            <p className="text-sm font-semibold text-bone/60">
-              {isFavs ? `${favs.length} marcados` : `${games.length} ${games.length === 1 ? "juego" : "juegos"}`}
-              {hasPlayers && (
-                <>
-                  {" "}· <span className="text-mint">{playableCount} entran con {players}</span>
-                </>
-              )}
-            </p>
+            <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end">
+              <p className="text-sm font-semibold text-bone/60">
+                {isFavs ? `${favs.length} marcados` : `${games.length} ${games.length === 1 ? "juego" : "juegos"}`}
+                {hasPlayers && (
+                  <>
+                    {" "}
+                    ·{" "}
+                    <span className="text-mint">
+                      {playableCount} entran con {players}
+                    </span>
+                  </>
+                )}
+              </p>
+              <button type="button" onClick={onBrowseCatalog} className="btn btn-sm shrink-0">
+                🧭 Explorar catálogo
+              </button>
+            </div>
           )}
         </section>
 
@@ -278,8 +313,12 @@ export function LibraryScreen({
             title={`Tenés ${pendingUpload.length} ${pendingUpload.length === 1 ? "juego guardado" : "juegos guardados"} en este dispositivo`}
             actions={
               <>
-                <button type="button" onClick={onDismissUpload} className="btn btn-sm btn-quiet">Ahora no</button>
-                <button type="button" onClick={onUploadLocal} className="btn btn-sm btn-gold">Subir a mi cuenta</button>
+                <button type="button" onClick={onDismissUpload} className="btn btn-sm btn-quiet">
+                  Ahora no
+                </button>
+                <button type="button" onClick={onUploadLocal} className="btn btn-sm btn-gold">
+                  Subir a mi cuenta
+                </button>
               </>
             }
           >
@@ -293,12 +332,17 @@ export function LibraryScreen({
             title="Los juegos precargados ya no vienen por defecto"
             actions={
               <>
-                <button type="button" onClick={onDismissLegacy} className="btn btn-sm btn-quiet">Descartar</button>
-                <button type="button" onClick={onRestoreLegacy} className="btn btn-sm btn-gold">Sumarlos</button>
+                <button type="button" onClick={onDismissLegacy} className="btn btn-sm btn-quiet">
+                  Descartar
+                </button>
+                <button type="button" onClick={onRestoreLegacy} className="btn btn-sm btn-gold">
+                  Sumarlos
+                </button>
               </>
             }
           >
-            Ahora cada biblioteca arranca vacía. Tenías {legacyFavGames.length} de esos en favoritos ({legacyFavGames.map((g) => g.name).join(", ")}). ¿Los sumamos a la tuya?
+            Ahora cada biblioteca arranca vacía. Tenías {legacyFavGames.length} de esos en favoritos ({legacyFavGames.map((g) => g.name).join(", ")}). ¿Los
+            sumamos a la tuya?
           </Banner>
         )}
 
@@ -328,26 +372,37 @@ export function LibraryScreen({
               <div className="grid gap-3 lg:grid-cols-[minmax(0,300px)_1fr] lg:items-center">
                 <PlayersStepper players={players} setPlayers={setPlayers} />
                 <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gold/70" />
-                  <input
-                    value={filters.query}
-                    onChange={(e) => set({ query: e.target.value })}
-                    placeholder={isFavs ? "Buscar en favoritos..." : "Buscar en tu biblioteca..."}
-                    className="field !pl-10 !pr-10"
-                    aria-label="Buscar juego"
-                  />
-                  {filters.query && (
-                    <button type="button" onClick={() => set({ query: "" })} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-muted hover:text-bone" aria-label="Borrar búsqueda">
-                      <X size={16} />
-                    </button>
-                  )}
-                </div>
-                <button type="button" onClick={() => setShowFilters((v) => !v)} className={`btn shrink-0 ${showFilters || activeFilters ? "btn-mint" : ""}`} aria-expanded={showFilters} aria-label="Filtros">
-                  <SlidersHorizontal size={16} />
-                  <span className="hidden sm:inline">Filtros</span>
-                  {activeFilters > 0 && <span className="rounded-full bg-mint px-1.5 text-xs font-black text-ink">{activeFilters}</span>}
-                </button>
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gold/70" />
+                    <input
+                      value={filters.query}
+                      onChange={(e) => set({ query: e.target.value })}
+                      placeholder={isFavs ? "Buscar en favoritos..." : "Buscar en tu biblioteca..."}
+                      className="field !pl-10 !pr-10"
+                      aria-label="Buscar juego"
+                    />
+                    {filters.query && (
+                      <button
+                        type="button"
+                        onClick={() => set({ query: "" })}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-muted hover:text-bone"
+                        aria-label="Borrar búsqueda"
+                      >
+                        <X size={16} />
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowFilters((v) => !v)}
+                    className={`btn shrink-0 ${showFilters || activeFilters ? "btn-mint" : ""}`}
+                    aria-expanded={showFilters}
+                    aria-label="Filtros"
+                  >
+                    <SlidersHorizontal size={16} />
+                    <span className="hidden sm:inline">Filtros</span>
+                    {activeFilters > 0 && <span className="rounded-full bg-mint px-1.5 text-xs font-black text-ink">{activeFilters}</span>}
+                  </button>
                 </div>
               </div>
 
@@ -373,7 +428,9 @@ export function LibraryScreen({
                 title={isFavs && !favs.length ? "Todavía no marcaste favoritos" : "Nada por acá con esos filtros"}
                 actions={
                   isFavs && !favs.length ? (
-                    <button type="button" onClick={() => onNavigate("library")} className="btn btn-gold">Ir a mi biblioteca</button>
+                    <button type="button" onClick={() => onNavigate("library")} className="btn btn-gold">
+                      Ir a mi biblioteca
+                    </button>
                   ) : (
                     <button
                       type="button"
@@ -412,37 +469,66 @@ export function LibraryScreen({
           </>
         )}
 
-        {isFavs && recommendations.length > 0 && (
+        {isFavs && favs.length > 0 && (
           <section className="pb-6">
             <div className="divider-ornament my-4 text-sm">✦</div>
-            <p className="eyebrow">El oráculo sugiere</p>
-            <h2 className="mt-1 text-3xl font-bold text-bone">También podrían gustarte</h2>
-            <p className="mt-1 text-sm text-bone/60">Según tus favoritos. Los del catálogo todavía no los tenés.</p>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {recommendations.map((game, i) => {
-                const fromCatalog = game.recommendationSource === "catalog";
-                return (
-                  <GameCard
-                    key={`rec-${game.recommendationSource}-${game.id}`}
-                    game={game}
-                    players={players}
-                    index={i}
-                    onOpen={() => (fromCatalog ? onAddRecommendation(game) : onOpenGame(game))}
-                  >
-                    {game.recommendationReasons?.length > 0 && (
-                      <p className="mt-2 text-xs text-bone/55">
-                        Parecido en <span className="font-bold text-gold">{game.recommendationReasons.join(", ")}</span>
-                      </p>
-                    )}
-                    <div className="mt-3 flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
-                      <Chip variant={fromCatalog ? "sky" : "ok"}>{fromCatalog ? "Del catálogo" : "Ya lo tenés"}</Chip>
-                      <button type="button" className="chip chip-gold" onClick={() => onBoostRecommendation(game)}>Más así</button>
-                      <button type="button" className="chip" onClick={() => onHideRecommendation(game)}>No me interesa</button>
-                    </div>
-                  </GameCard>
-                );
-              })}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p className="eyebrow">El oráculo sugiere</p>
+                <h2 className="mt-1 text-3xl font-bold text-bone">También podrían gustarte</h2>
+                <p className="mt-1 max-w-xl text-sm leading-6 text-bone/60">
+                  Según tus favoritos. Tocá uno para ver de qué se trata, y usá <b className="text-mint">👍 Más así</b> o{" "}
+                  <b className="text-bone/80">🙈 No me interesa</b> para afinar lo que te sugerimos.
+                </p>
+              </div>
+              <button type="button" onClick={onBrowseCatalog} className="btn btn-sm shrink-0">
+                🧭 Ver todo el catálogo
+              </button>
             </div>
+
+            {recommendations.length === 0 ? (
+              <p className="mt-4 rounded-xl bg-black/20 p-4 text-sm text-bone/60">Consultando el catálogo…</p>
+            ) : (
+              <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {recommendations.map((game, i) => {
+                  const fromCatalog = game.recommendationSource === "catalog";
+                  const boosted = boostedKeys.has(getRecommendationKey(game));
+                  return (
+                    <GameCard
+                      key={`rec-${game.recommendationSource}-${game.id}`}
+                      game={game}
+                      players={players}
+                      index={i}
+                      onOpen={() => (fromCatalog ? onPreviewGame(game) : onOpenGame(game))}
+                      footer={
+                        <div className="-mx-1 mt-4 grid grid-cols-2 gap-2 border-t border-gold/15 pt-3" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => onBoostRecommendation(game)}
+                            className={`btn btn-sm ${boosted ? "btn-mint" : ""}`}
+                            aria-pressed={boosted}
+                          >
+                            👍 {boosted ? "Más así ✓" : "Más así"}
+                          </button>
+                          <button type="button" onClick={() => onHideRecommendation(game)} className="btn btn-sm">
+                            🙈 No me interesa
+                          </button>
+                        </div>
+                      }
+                    >
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <Chip variant={fromCatalog ? "sky" : "ok"}>{fromCatalog ? "🧭 Del catálogo" : "📚 Ya lo tenés"}</Chip>
+                        {game.recommendationReasons?.length > 0 && (
+                          <span className="text-xs text-bone/55">
+                            por <span className="font-bold text-gold">{game.recommendationReasons.join(", ")}</span>
+                          </span>
+                        )}
+                      </div>
+                    </GameCard>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
       </main>
@@ -461,9 +547,9 @@ export function LibraryScreen({
         }}
         onExport={onExport}
         onImport={onImport}
+        onCopyAiPrompt={onCopyAiPrompt}
         gamesCount={games.length}
       />
     </>
   );
 }
-

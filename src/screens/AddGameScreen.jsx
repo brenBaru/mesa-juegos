@@ -8,18 +8,15 @@ import { curatedGuides } from "../data/curatedGuides";
 import { emptyForm } from "../data/options";
 import { bestPlayersText, gameKey, isPlayable, normalizeKey, timeText, typeColor } from "../utils/gameUtils";
 
-function ResultRow({ game, owned, players, onAdd, onOpen, index }) {
+function ResultRow({ game, owned, players, onAdd, onOpen, onPreview, index }) {
   const best = bestPlayersText(game);
   const fits = Boolean(players) && isPlayable(game, players);
   const [busy, setBusy] = useState(false);
 
   return (
-    <li
-      className="panel float-up flex items-center gap-3 p-3 pl-4"
-      style={{ "--i": Math.min(index, 10), "--type": typeColor(game.type, game.level) }}
-    >
+    <li className="panel float-up flex items-center gap-3 p-3 pl-4" style={{ "--i": Math.min(index, 10), "--type": typeColor(game.type, game.level) }}>
       <span className="h-10 w-1 shrink-0 rounded-full" style={{ background: "rgb(var(--type))" }} />
-      <div className="min-w-0 flex-1">
+      <button type="button" onClick={() => onPreview(game)} className="min-w-0 flex-1 text-left" aria-label={`Ver detalle de ${game.name}`}>
         <p translate="no" className="notranslate truncate font-display text-lg font-bold leading-tight text-bone">
           {game.name}
         </p>
@@ -38,7 +35,7 @@ function ResultRow({ game, owned, players, onAdd, onOpen, index }) {
           )}
           {game.curated && <Chip variant="purple">📜 Con guía</Chip>}
         </div>
-      </div>
+      </button>
       {owned ? (
         <button type="button" onClick={() => onOpen(owned)} className="btn btn-sm btn-mint shrink-0">
           <Check size={15} /> Lo tenés
@@ -61,12 +58,13 @@ function ResultRow({ game, owned, players, onAdd, onOpen, index }) {
   );
 }
 
-export function AddGameScreen({ games, catalog, catalogState, players, onAdd, onCreate, onOpenGame }) {
+export function AddGameScreen({ games, catalog, catalogState, players, onAdd, onCreate, onOpenGame, onPreviewGame }) {
   const [tab, setTab] = useState("catalog");
   const [query, setQuery] = useState("");
   const [onlyFits, setOnlyFits] = useState(false);
   const [form, setForm] = useState({ ...emptyForm });
   const [saving, setSaving] = useState(false);
+  const [limit, setLimit] = useState(30);
 
   const ownedByKey = useMemo(() => new Map(games.map((g) => [gameKey(g), g])), [games]);
 
@@ -94,8 +92,9 @@ export function AddGameScreen({ games, catalog, catalogState, players, onAdd, on
       list = pool.filter((g) => !g.curated);
     }
     if (onlyFits && players) list = list.filter((g) => isPlayable(g, players));
-    return list.slice(0, 30);
+    return list;
   }, [pool, query, onlyFits, players]);
+  const shownResults = results.slice(0, limit);
 
   const createManual = async () => {
     if (!form.name.trim()) return;
@@ -121,10 +120,17 @@ export function AddGameScreen({ games, catalog, catalogState, players, onAdd, on
 
         <div className="panel-felt grid grid-cols-2 gap-1 p-1" role="tablist">
           {[
-            ["catalog", "Buscar en catálogo", Search],
+            ["catalog", "Catálogo", Search],
             ["manual", "Cargar a mano", BookMarked]
           ].map(([id, label, Icon]) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`tab !flex-row !justify-center !gap-2 !py-2.5 !text-sm ${tab === id ? "tab-on" : ""}`}>
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              className={`tab !flex-row !justify-center !gap-2 !py-2.5 !text-sm ${tab === id ? "tab-on" : ""}`}
+            >
               <Icon size={16} /> {label}
             </button>
           ))}
@@ -137,7 +143,10 @@ export function AddGameScreen({ games, catalog, catalogState, players, onAdd, on
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gold/70" />
                 <input
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setLimit(30);
+                  }}
                   placeholder="Ej: Catan, Dixit, Azul…"
                   className="field !pl-10"
                   aria-label="Buscar en el catálogo"
@@ -152,16 +161,20 @@ export function AddGameScreen({ games, catalog, catalogState, players, onAdd, on
                   <span />
                 )}
                 <span className="text-xs font-semibold text-bone/50">
-                  {catalogState === "ready" ? `${pool.length.toLocaleString("es-AR")} juegos en el catálogo` : catalogState === "error" ? "No se pudo cargar el catálogo" : "Cargando catálogo…"}
+                  {catalogState === "ready"
+                    ? `${pool.length.toLocaleString("es-AR")} juegos en el catálogo`
+                    : catalogState === "error"
+                      ? "No se pudo cargar el catálogo"
+                      : "Cargando catálogo…"}
                 </span>
               </div>
             </div>
 
-            {browsing && <p className="eyebrow !text-bone/50">Los mejor rankeados</p>}
+            {browsing && <p className="eyebrow !text-bone/50">Los mejor rankeados · tocá un juego para ver el detalle</p>}
 
             {results.length > 0 ? (
               <ul className="space-y-2.5">
-                {results.map((game, i) => (
+                {shownResults.map((game, i) => (
                   <ResultRow
                     key={`${game.curated ? "cur" : "cat"}-${game.id}`}
                     game={game}
@@ -170,30 +183,35 @@ export function AddGameScreen({ games, catalog, catalogState, players, onAdd, on
                     owned={ownedByKey.get(gameKey(game))}
                     onAdd={onAdd}
                     onOpen={onOpenGame}
+                    onPreview={onPreviewGame}
                   />
                 ))}
               </ul>
-            ) : (
-              catalogState !== "loading" && (
-                <EmptyState
-                  icon="🧭"
-                  title={query.trim() ? `No encontramos «${query.trim()}»` : "Nada con ese filtro"}
-                  actions={
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForm({ ...emptyForm, name: query.trim() });
-                        setTab("manual");
-                      }}
-                      className="btn btn-gold"
-                    >
-                      <Plus size={16} /> Cargarlo a mano
-                    </button>
-                  }
-                >
-                  Puede estar con otro nombre (probá en inglés) o no estar en el catálogo.
-                </EmptyState>
-              )
+            ) : null}
+            {results.length > shownResults.length ? (
+              <button type="button" onClick={() => setLimit((n) => n + 30)} className="btn w-full">
+                Ver más ({(results.length - shownResults.length).toLocaleString("es-AR")} restantes)
+              </button>
+            ) : null}
+            {results.length === 0 && catalogState !== "loading" && (
+              <EmptyState
+                icon="🧭"
+                title={query.trim() ? `No encontramos «${query.trim()}»` : "Nada con ese filtro"}
+                actions={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForm({ ...emptyForm, name: query.trim() });
+                      setTab("manual");
+                    }}
+                    className="btn btn-gold"
+                  >
+                    <Plus size={16} /> Cargarlo a mano
+                  </button>
+                }
+              >
+                Puede estar con otro nombre (probá en inglés) o no estar en el catálogo.
+              </EmptyState>
             )}
           </>
         ) : (

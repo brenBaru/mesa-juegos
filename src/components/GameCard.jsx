@@ -3,7 +3,7 @@ import { Clock, Star, Users } from "lucide-react";
 import { Chip } from "./ui/Chip";
 import { bestPlayersText, cardTilt, cleanVibe, gameTags, hasGuide, isPlayable, timeText, typeColor } from "../utils/gameUtils";
 
-export function GameCard({ game, players, index = 0, isFav, onOpen, onToggleFav, children, hideStatus = false }) {
+export function GameCard({ game, players, index = 0, isFav, onOpen, onToggleFav, children, footer, hideStatus = false }) {
   const [popKey, setPopKey] = useState(0);
   const canPlay = isPlayable(game, players);
   const showStatus = !hideStatus && players !== null && players !== undefined;
@@ -55,9 +55,7 @@ export function GameCard({ game, players, index = 0, isFav, onOpen, onToggleFav,
       {children}
 
       <div className="mt-auto flex flex-wrap gap-1.5 pt-4">
-        {showStatus && (
-          <Chip variant={canPlay ? "ok" : "danger"}>{canPlay ? `Entra con ${players}` : `No entra con ${players}`}</Chip>
-        )}
+        {showStatus && <Chip variant={canPlay ? "ok" : "danger"}>{canPlay ? `Entra con ${players}` : `No entra con ${players}`}</Chip>}
         <Chip>
           <Users size={12} />
           {game.min === game.max ? game.min : `${game.min}–${game.max}`}
@@ -66,9 +64,18 @@ export function GameCard({ game, players, index = 0, isFav, onOpen, onToggleFav,
           <Clock size={12} />
           {timeText(game)}
         </Chip>
-        {best && <Chip variant="gold" title="Cantidad ideal según la comunidad">Ideal {best}</Chip>}
-        {hasGuide(game) && <Chip variant="sky" title="Tiene guía cargada">📜 Guía</Chip>}
+        {best && (
+          <Chip variant="gold" title="Cantidad ideal según la comunidad">
+            Ideal {best}
+          </Chip>
+        )}
+        {hasGuide(game) && (
+          <Chip variant="sky" title="Tiene guía cargada">
+            📜 Guía
+          </Chip>
+        )}
       </div>
+      {footer}
     </div>
   );
 }
