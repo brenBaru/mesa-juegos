@@ -15,7 +15,7 @@ function StepList({ steps, seal }) {
 }
 
 export function GuideView({ game, players, onWriteGuide }) {
-  const forPlayers = getPlayerSpecificSetup(game, players);
+  const forPlayers = players ? getPlayerSpecificSetup(game, players) : [];
   const setup = realSteps(game.setup);
   const howTo = realSteps(game.howTo);
   const empty = !setup.length && !howTo.length && !forPlayers.length;

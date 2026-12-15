@@ -333,7 +333,7 @@ function SharedGameSheet({ game, library, players, user, isMember, me, knownOwne
     <Modal open onClose={onClose} eyebrow={gameTags(game).join(" · ") || "Juego"} title={game.name} wide>
       {cleanVibe(game.vibe) && <p className="-mt-2 mb-3 text-sm leading-6 text-bone/70">{cleanVibe(game.vibe)}</p>}
       <div className="flex flex-wrap gap-1.5">
-        <Chip variant={isPlayable(game, players) ? "ok" : "danger"}>{isPlayable(game, players) ? `Entra con ${players}` : `No entra con ${players}`}</Chip>
+        {players && <Chip variant={isPlayable(game, players) ? "ok" : "danger"}>{isPlayable(game, players) ? `Entra con ${players}` : `No entra con ${players}`}</Chip>}
         <Chip>
           <Users size={12} /> {game.min}–{game.max}
         </Chip>
@@ -532,7 +532,6 @@ export function SharedLibraryScreen({
   const [members, setMembers] = useState([]);
   const [inviteCode, setInviteCode] = useState(null);
   const [ownerFilter, setOwnerFilter] = useState("Todos");
-  const [onlyPlayable, setOnlyPlayable] = useState(false);
   const [query, setQuery] = useState("");
   const [openGameId, setOpenGameId] = useState(null);
   const [modal, setModal] = useState(null); // "share" | "add" | "settings"
@@ -577,10 +576,10 @@ export function SharedLibraryScreen({
     const q = query.trim().toLowerCase();
     return games
       .filter((g) => ownerFilter === "Todos" || (g.owners || []).includes(ownerFilter))
-      .filter((g) => !onlyPlayable || isPlayable(g, players))
+      .filter((g) => isPlayable(g, players))
       .filter((g) => !q || g.name.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [games, ownerFilter, onlyPlayable, query, players]);
+  }, [games, ownerFilter, query, players]);
 
   const openGame = games.find((g) => g.id === openGameId);
 
@@ -717,10 +716,6 @@ export function SharedLibraryScreen({
             </div>
           </div>
           <div className="mt-3 flex flex-wrap gap-1.5">
-            <button type="button" onClick={() => setOnlyPlayable((v) => !v)} className={`chip !py-1.5 ${onlyPlayable ? "chip-active" : ""}`}>
-              Entran con {players}
-            </button>
-            <span className="mx-1 w-px bg-bone/10" />
             {["Todos", ...knownOwners].map((name) => (
               <button key={name} type="button" onClick={() => setOwnerFilter(name)} className={`chip !py-1.5 ${ownerFilter === name ? "chip-active" : ""}`}>
                 {name === "Todos" ? "De todos" : `De ${name}`}

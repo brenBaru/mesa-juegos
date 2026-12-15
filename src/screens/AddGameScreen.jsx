@@ -10,7 +10,7 @@ import { bestPlayersText, gameKey, isPlayable, normalizeKey, timeText, typeColor
 
 function ResultRow({ game, owned, players, onAdd, onOpen, index }) {
   const best = bestPlayersText(game);
-  const fits = isPlayable(game, players);
+  const fits = Boolean(players) && isPlayable(game, players);
   const [busy, setBusy] = useState(false);
 
   return (
@@ -93,7 +93,7 @@ export function AddGameScreen({ games, catalog, catalogState, players, onAdd, on
     } else {
       list = pool.filter((g) => !g.curated);
     }
-    if (onlyFits) list = list.filter((g) => isPlayable(g, players));
+    if (onlyFits && players) list = list.filter((g) => isPlayable(g, players));
     return list.slice(0, 30);
   }, [pool, query, onlyFits, players]);
 
@@ -144,9 +144,13 @@ export function AddGameScreen({ games, catalog, catalogState, players, onAdd, on
                 />
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <button type="button" onClick={() => setOnlyFits((v) => !v)} className={`chip !py-1.5 ${onlyFits ? "chip-active" : ""}`}>
-                  Solo los que entran con {players}
-                </button>
+                {players ? (
+                  <button type="button" onClick={() => setOnlyFits((v) => !v)} className={`chip !py-1.5 ${onlyFits ? "chip-active" : ""}`}>
+                    Solo los que entran con {players}
+                  </button>
+                ) : (
+                  <span />
+                )}
                 <span className="text-xs font-semibold text-bone/50">
                   {catalogState === "ready" ? `${pool.length.toLocaleString("es-AR")} juegos en el catálogo` : catalogState === "error" ? "No se pudo cargar el catálogo" : "Cargando catálogo…"}
                 </span>

@@ -55,7 +55,7 @@ export function DiceRoller({ open, candidates, players, onClose, onOpenGame }) {
           <div className="panel p-6">
             <p className="text-4xl">🎲</p>
             <h2 className="mt-3 text-2xl font-bold">No hay nada para tirar</h2>
-            <p className="mt-2 text-sm text-bone/70">Ningún juego de la lista entra con {players} jugadores. Probá cambiar la cantidad o los filtros.</p>
+            <p className="mt-2 text-sm text-bone/70">{players ? `Ningún juego de la lista entra con ${players} jugadores. Probá cambiar la cantidad o los filtros.` : "No hay juegos en la lista. Probá sacar algún filtro."}</p>
           </div>
         ) : (
           <>
@@ -95,7 +95,9 @@ export function DiceRoller({ open, candidates, players, onClose, onOpenGame }) {
               )
             )}
             <p className="mt-4 text-xs font-semibold text-bone/50">
-              Entre {candidates.length} {candidates.length === 1 ? "juego que entra" : "juegos que entran"} con {players} jugadores
+              {players
+                ? `Entre ${candidates.length} ${candidates.length === 1 ? "juego que entra" : "juegos que entran"} con ${players} jugadores`
+                : `Entre tus ${candidates.length} ${candidates.length === 1 ? "juego" : "juegos"} · elegí cuántos son para afinar`}
             </p>
           </>
         )}

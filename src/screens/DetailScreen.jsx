@@ -157,7 +157,7 @@ export function DetailScreen({ game, loading, players, isFav, onBack, onToggleFa
           <section className="panel float-up overflow-hidden p-5" style={{ "--type": typeColor(game.type, game.level) }}>
             <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full blur-3xl" style={{ background: "rgb(var(--type) / 0.25)" }} />
             <div className="relative flex flex-wrap gap-1.5">
-              <Chip variant={canPlay ? "ok" : "danger"}>{canPlay ? `Entra con ${players}` : `No entra con ${players}`}</Chip>
+              {players && <Chip variant={canPlay ? "ok" : "danger"}>{canPlay ? `Entra con ${players}` : `No entra con ${players}`}</Chip>}
               {gameTags(game).map((tag) => (
                 <Chip key={tag} variant="purple">{tag}</Chip>
               ))}
