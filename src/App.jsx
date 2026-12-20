@@ -66,11 +66,30 @@ export default function App() {
   const [route, setRoute] = useState(routeFromUrl);
   const [offline, setOffline] = useState(() => readLS(LS.offline, false));
   // null = sin filtro: se ven todos los juegos hasta que se elige una cantidad.
-  const [players, setPlayers] = useState(null);
-  const [filters, setFilters] = useState(emptyFilters);
+  // Cada solapa tiene su propio filtro de jugadores y de búsqueda (null = sin filtro).
+  const [playersBy, setPlayersBy] = useState({ library: null, favorites: null, group: null });
+  const [filtersBy, setFiltersBy] = useState({ library: emptyFilters, favorites: emptyFilters });
   const [toast, setToast] = useState(null);
   const [diceOpen, setDiceOpen] = useState(false);
   const [preview, setPreview] = useState(null); // { game, withFeedback }
+
+  // La ficha de un juego usa el filtro de la solapa desde la que se abrió.
+  const tab = route.screen === "detail" ? route.from || "library" : route.screen;
+  const players = playersBy[tab] ?? null;
+  const setPlayers = useCallback(
+    (next) =>
+      setPlayersBy((prev) => {
+        const current = prev[tab] ?? null;
+        return { ...prev, [tab]: typeof next === "function" ? next(current) : next };
+      }),
+    [tab]
+  );
+  const filterTab = tab === "favorites" ? "favorites" : "library";
+  const filters = filtersBy[filterTab];
+  const setFilters = useCallback(
+    (next) => setFiltersBy((prev) => ({ ...prev, [filterTab]: typeof next === "function" ? next(prev[filterTab]) : next })),
+    [filterTab]
+  );
 
   const [localGames, setLocalGames] = useState(() => readLS(LS.games, []));
   const [localFavs, setLocalFavs] = useState(() => readLS(LS.favs, []));
@@ -424,7 +443,7 @@ export default function App() {
 
   /* ── Render ── */
   const goTab = (screen) => navigate({ screen });
-  const openGame = (game) => navigate({ screen: "detail", gameId: game.id });
+  const openGame = (game) => navigate({ screen: "detail", gameId: game.id, from: ["library", "favorites"].includes(route.screen) ? route.screen : tab });
 
   const continueOffline = () => setOffline(true);
   const doLogout = async () => {
