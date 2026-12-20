@@ -9,7 +9,8 @@ import { TextAreaField } from "../components/ui/FormFields";
 import { Chip } from "../components/ui/Chip";
 import { EmptyState } from "../components/EmptyState";
 import { firstName, shareGameToLibrary } from "../data/sharedLibraries";
-import { bestPlayersText, cleanVibe, gameTags, isPlayable, timeText, typeColor, weightLabel } from "../utils/gameUtils";
+import { bestPlayersText, cleanVibe, gameTags, isPlayable, loanDays, timeText, todayISO, typeColor, weightLabel } from "../utils/gameUtils";
+import { Field } from "../components/ui/FormFields";
 
 function Stat({ icon: Icon, label, value, tone = "text-gold" }) {
   return (
@@ -79,6 +80,80 @@ function ShareToLibraryModal({ open, onClose, game, user, myLibraries, showToast
   );
 }
 
+/* ── Préstamo: a quién y desde cuándo ── */
+function LoanPanel({ game, onSave, showToast, user }) {
+  const [editing, setEditing] = useState(false);
+  const [to, setTo] = useState("");
+  const [since, setSince] = useState(todayISO());
+  const loan = game.loan?.to ? game.loan : null;
+  const days = loanDays(loan);
+
+  const save = async (nextLoan) => {
+    try {
+      await onSave({ ...game, loan: nextLoan });
+      showToast(nextLoan ? `Anotado: ${game.name} lo tiene ${nextLoan.to}.` : `¡${game.name} volvió a casa!`, nextLoan ? "📤" : "🏠");
+      setEditing(false);
+    } catch {
+      showToast("No se pudo guardar.", "⚠️");
+    }
+  };
+
+  return (
+    <section className={`panel p-4 ${loan ? "!border-ruby/40" : ""}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="eyebrow !text-ruby">Préstamo</p>
+          {loan ? (
+            <>
+              <p className="mt-1 font-display text-xl font-bold text-bone">📤 Lo tiene {loan.to}</p>
+              <p className={`text-sm ${days > 30 ? "font-bold text-ruby" : "text-bone/60"}`}>
+                Desde el {new Date(`${loan.since}T00:00:00`).toLocaleDateString("es-AR", { day: "numeric", month: "long" })}
+                {days > 0 && ` · hace ${days} ${days === 1 ? "día" : "días"}`}
+                {days > 30 && " · ¡ya es hora de reclamarlo!"}
+              </p>
+            </>
+          ) : (
+            <p className="mt-1 text-sm text-bone/60">🏠 Está en casa.</p>
+          )}
+        </div>
+        {!editing && (
+          <button
+            type="button"
+            onClick={() => (loan ? save(null) : (setTo(""), setSince(todayISO()), setEditing(true)))}
+            className={`btn btn-sm shrink-0 ${loan ? "btn-mint" : ""}`}
+          >
+            {loan ? "Ya me lo devolvieron" : "Lo presté"}
+          </button>
+        )}
+      </div>
+      {editing && (
+        <div className="mt-3 space-y-3">
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <Field
+              label="¿A quién?"
+              value={to}
+              onChange={setTo}
+              placeholder="Ej: Juan"
+              autoFocus
+              onKeyDown={(e) => e.key === "Enter" && to.trim() && save({ to: to.trim(), since })}
+            />
+            <Field label="Desde" type="date" value={since} onChange={setSince} />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setEditing(false)} className="btn btn-sm">
+              Cancelar
+            </button>
+            <button type="button" disabled={!to.trim()} onClick={() => save({ to: to.trim(), since: since || todayISO() })} className="btn btn-sm btn-gold">
+              Guardar préstamo
+            </button>
+          </div>
+          {user && <p className="text-xs text-bone/50">En tus bibliotecas compartidas va a figurar como «prestado» (sin decir a quién).</p>}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function DetailScreen({ game, loading, players, isFav, onBack, onToggleFav, onSave, onDelete, user, onLogin, myLibraries, onOpenLibrary, showToast }) {
   const [editing, setEditing] = useState(null); // null | "all" | "guide"
   const [form, setForm] = useState(() => gameToForm(game));
@@ -96,7 +171,9 @@ export function DetailScreen({ game, loading, players, isFav, onBack, onToggleFa
           {loading ? (
             <p className="py-16 text-center font-display text-xl text-bone/50">Buscando en el estante…</p>
           ) : (
-            <EmptyState icon="🕳️" title="Ese juego ya no está">Puede que lo hayan borrado desde otro dispositivo.</EmptyState>
+            <EmptyState icon="🕳️" title="Ese juego ya no está">
+              Puede que lo hayan borrado desde otro dispositivo.
+            </EmptyState>
           )}
         </main>
       </>
@@ -159,7 +236,9 @@ export function DetailScreen({ game, loading, players, isFav, onBack, onToggleFa
             <div className="relative flex flex-wrap gap-1.5">
               {players && <Chip variant={canPlay ? "ok" : "danger"}>{canPlay ? `Entra con ${players}` : `No entra con ${players}`}</Chip>}
               {gameTags(game).map((tag) => (
-                <Chip key={tag} variant="purple">{tag}</Chip>
+                <Chip key={tag} variant="purple">
+                  {tag}
+                </Chip>
               ))}
             </div>
             <h1 translate="no" className="notranslate relative mt-3 text-4xl font-bold leading-[1.05] text-bone sm:text-5xl">
@@ -168,7 +247,11 @@ export function DetailScreen({ game, loading, players, isFav, onBack, onToggleFa
             {vibe ? (
               <p className="relative mt-3 text-base leading-7 text-bone/75">{vibe}</p>
             ) : (
-              <button type="button" onClick={() => openEditor("all")} className="relative mt-3 text-sm italic text-muted underline decoration-dotted underline-offset-4 hover:text-bone">
+              <button
+                type="button"
+                onClick={() => openEditor("all")}
+                className="relative mt-3 text-sm italic text-muted underline decoration-dotted underline-offset-4 hover:text-bone"
+              >
                 Agregar una línea de qué se trata
               </button>
             )}
@@ -181,7 +264,11 @@ export function DetailScreen({ game, loading, players, isFav, onBack, onToggleFa
             {(best || game.bggRating || (game.age && game.age !== "N/D")) && (
               <div className="relative mt-3 flex flex-wrap gap-1.5">
                 {best && <Chip variant="gold">⭐ Ideal con {best}</Chip>}
-                {game.bggRating && <Chip variant="sky"><Gauge size={12} /> BGG {Number(game.bggRating).toFixed(1)}</Chip>}
+                {game.bggRating && (
+                  <Chip variant="sky">
+                    <Gauge size={12} /> BGG {Number(game.bggRating).toFixed(1)}
+                  </Chip>
+                )}
                 {game.age && game.age !== "N/D" && <Chip>Edad {game.age}</Chip>}
               </div>
             )}
@@ -199,7 +286,6 @@ export function DetailScreen({ game, loading, players, isFav, onBack, onToggleFa
               )}
             </div>
           </section>
-
         </aside>
 
         <section className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
@@ -216,6 +302,8 @@ export function DetailScreen({ game, loading, players, isFav, onBack, onToggleFa
         </section>
 
         <aside className="space-y-4 lg:col-start-1">
+          <LoanPanel game={game} onSave={onSave} showToast={showToast} user={user} />
+
           <section className="panel p-4">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -239,8 +327,12 @@ export function DetailScreen({ game, loading, players, isFav, onBack, onToggleFa
               <div className="mt-3 space-y-2">
                 <TextAreaField value={notes} onChange={setNotes} placeholder="Ej: jugamos con la variante corta; el que perdió la última arranca." />
                 <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => setNotesOpen(false)} className="btn btn-sm">Cancelar</button>
-                  <button type="button" onClick={saveNotes} className="btn btn-sm btn-gold">Guardar nota</button>
+                  <button type="button" onClick={() => setNotesOpen(false)} className="btn btn-sm">
+                    Cancelar
+                  </button>
+                  <button type="button" onClick={saveNotes} className="btn btn-sm btn-gold">
+                    Guardar nota
+                  </button>
                 </div>
               </div>
             ) : game.personalNotes ? (
@@ -268,7 +360,6 @@ export function DetailScreen({ game, loading, players, isFav, onBack, onToggleFa
             <Trash2 size={15} /> Sacar de mi biblioteca
           </button>
         </aside>
-
       </main>
 
       <Modal
@@ -279,7 +370,9 @@ export function DetailScreen({ game, loading, players, isFav, onBack, onToggleFa
         wide
         footer={
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => setEditing(null)} className="btn">Cancelar</button>
+            <button type="button" onClick={() => setEditing(null)} className="btn">
+              Cancelar
+            </button>
             <button type="button" onClick={saveForm} disabled={saving || !form.name.trim()} className="btn btn-gold">
               {saving ? "Guardando…" : "Guardar"}
             </button>

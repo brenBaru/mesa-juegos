@@ -7,7 +7,7 @@ import { bestPlayersText, cleanVibe, defaultLinks, findCuratedGuide, gameTags, h
 
 /* Ficha de un juego que todavía no está en tu biblioteca (catálogo o sugerencia).
    Se mira primero; sumarlo es una decisión aparte. */
-export function CatalogGameSheet({ game, players, owned, boosted, onClose, onAdd, onOpenOwned, onMoreLike, onNotInterested }) {
+export function CatalogGameSheet({ game, players, owned, boosted, wished, onToggleWish, onClose, onAdd, onOpenOwned, onMoreLike, onNotInterested }) {
   const [busy, setBusy] = useState(false);
   const curated = findCuratedGuide(game.name);
   const shown = curated ? { ...game, ...curated, bggRating: game.bggRating, bestPlayers: game.bestPlayers, weight: game.weight } : game;
@@ -106,18 +106,31 @@ export function CatalogGameSheet({ game, players, owned, boosted, onClose, onAdd
             <Check size={16} /> Ya está en tu biblioteca · abrir
           </button>
         ) : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              await onAdd(game);
-              setBusy(false);
-            }}
-            className="btn btn-gold w-full !min-h-[50px]"
-          >
-            <Plus size={18} /> {busy ? "Sumando…" : "Sumar a mi biblioteca"}
-          </button>
+          <div className="grid grid-cols-[auto_1fr] gap-2">
+            {onToggleWish && (
+              <button
+                type="button"
+                onClick={onToggleWish}
+                className={`btn !min-h-[50px] ${wished ? "!border-plum/60 !bg-plum/15 !text-plum" : ""}`}
+                aria-pressed={wished}
+                title="Lista de deseos"
+              >
+                🎁 {wished ? "Lo quiero ✓" : "Lo quiero"}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                await onAdd(game);
+                setBusy(false);
+              }}
+              className="btn btn-gold w-full !min-h-[50px]"
+            >
+              <Plus size={18} /> {busy ? "Sumando…" : wished ? "¡Lo conseguí!" : "Sumar a mi biblioteca"}
+            </button>
+          </div>
         )}
       </div>
     </Modal>

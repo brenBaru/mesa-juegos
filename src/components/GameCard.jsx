@@ -74,6 +74,11 @@ export function GameCard({ game, players, index = 0, isFav, onOpen, onToggleFav,
             📜 Guía
           </Chip>
         )}
+        {game.loan?.to && (
+          <Chip variant="danger" title="Lo tenés prestado">
+            📤 {game.loan.to}
+          </Chip>
+        )}
       </div>
       {footer}
     </div>

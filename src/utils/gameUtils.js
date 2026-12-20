@@ -170,6 +170,8 @@ export function toLibraryGame(source) {
     howTo: realSteps(base.howTo),
     playerSetups: Array.isArray(base.playerSetups) ? base.playerSetups : [],
     personalNotes: base.personalNotes || "",
+    loan: base.loan && base.loan.to ? { to: String(base.loan.to), since: base.loan.since || todayISO() } : null,
+    addedAt: base.addedAt || Date.now(),
     custom: true
   };
 
@@ -185,4 +187,71 @@ export function splitLines(text) {
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+}
+
+export function todayISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/* ── Préstamos ── */
+export function loanDays(loan) {
+  if (!loan?.since) return 0;
+  const since = new Date(`${loan.since}T00:00:00`);
+  return Math.max(0, Math.floor((Date.now() - since.getTime()) / 86400000));
+}
+
+export function loanText(loan) {
+  if (!loan?.to) return "";
+  const days = loanDays(loan);
+  const when = days === 0 ? "desde hoy" : days === 1 ? "desde ayer" : `hace ${days} días`;
+  return `Prestado a ${loan.to} · ${when}`;
+}
+
+/* ── Orden ── */
+export const SORT_OPTIONS = [
+  { value: "name", label: "Nombre (A–Z)" },
+  { value: "recent", label: "Agregados recientes" },
+  { value: "short", label: "Más cortos primero" },
+  { value: "players", label: "Para más jugadores" },
+  { value: "rating", label: "Mejor puntuados (BGG)" }
+];
+
+export function addedTime(game) {
+  if (game.addedAt) return Number(game.addedAt);
+  const ts = game.createdAt;
+  if (ts?.seconds) return ts.seconds * 1000;
+  if (typeof ts === "number") return ts;
+  const fromId = String(game.id || "").match(/custom-(\d{12,})/);
+  return fromId ? Number(fromId[1]) : 0;
+}
+
+export function sortGames(list, sort = "name") {
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const sorted = [...list];
+  if (sort === "recent") return sorted.sort((a, b) => addedTime(b) - addedTime(a) || byName(a, b));
+  if (sort === "short") return sorted.sort((a, b) => (Number(a.timeMax) || 0) - (Number(b.timeMax) || 0) || byName(a, b));
+  if (sort === "players") return sorted.sort((a, b) => (Number(b.max) || 0) - (Number(a.max) || 0) || byName(a, b));
+  if (sort === "rating") return sorted.sort((a, b) => (Number(b.bggRating) || 0) - (Number(a.bggRating) || 0) || byName(a, b));
+  return sorted.sort(byName);
+}
+
+/* ── Lista de deseos ── */
+export function wishFromGame(game) {
+  const wish = {
+    id: gameKey(game),
+    name: game.name,
+    min: Number(game.min) || 1,
+    max: Number(game.max) || Number(game.min) || 4,
+    timeMin: Number(game.timeMin) || 30,
+    timeMax: Number(game.timeMax) || Number(game.timeMin) || 30,
+    type: game.type || "Catálogo",
+    mode: game.mode || "Competitivo",
+    level: game.level || "Medio",
+    addedAt: Date.now()
+  };
+  ["bggId", "bggRating", "weight", "bestPlayers"].forEach((key) => {
+    if (game[key] !== undefined && game[key] !== null && game[key] !== "") wish[key] = game[key];
+  });
+  return wish;
 }

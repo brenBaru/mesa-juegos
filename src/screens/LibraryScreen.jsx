@@ -5,6 +5,8 @@ import { GameCard } from "../components/GameCard";
 import { EmptyState } from "../components/EmptyState";
 import { Modal } from "../components/ui/Modal";
 import { Chip } from "../components/ui/Chip";
+import { GameRow } from "../components/GameRow";
+import { ViewToolbar } from "../components/ViewToolbar";
 import { MeepleRow } from "../components/ui/Meeple";
 import { D12Glyph } from "../components/brand/D12Logo";
 import { curatedGuides } from "../data/curatedGuides";
@@ -12,7 +14,79 @@ import { modeOptions, timeOptions } from "../data/options";
 import { isPlayable } from "../utils/gameUtils";
 import { getRecommendationKey } from "../utils/recommendationUtils";
 
-const emptyFilters = { query: "", type: "Todos", mode: "Todos", time: "Todos" };
+const emptyFilters = { query: "", type: "Todos", mode: "Todos", time: "Todos", loan: "Todos" };
+
+/* ── Lista de deseos («Lo quiero») ── */
+function WishlistSection({
+  wishlist,
+  players,
+  user,
+  wishShare,
+  setWishShare,
+  hasSharedLibraries,
+  onPreviewGame,
+  onToggleWish,
+  onAddWishToLibrary,
+  onBrowseCatalog
+}) {
+  const sorted = [...wishlist].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+  return (
+    <section className="space-y-3 pb-6">
+      <p className="text-sm leading-6 text-bone/65">
+        Juegos que te gustaría tener. Cuando lo consigas, tocá <b className="text-gold">¡Lo conseguí!</b> y pasa solo a tu biblioteca.
+      </p>
+
+      {user && hasSharedLibraries && (
+        <label className="panel-felt flex cursor-pointer items-start gap-3 p-3">
+          <input type="checkbox" checked={wishShare} onChange={(e) => setWishShare(e.target.checked)} className="mt-1 h-4 w-4 accent-[rgb(236,186,82)]" />
+          <span className="text-sm leading-5 text-bone/75">
+            <b className="text-bone">Mostrar mi lista en mis bibliotecas compartidas</b>
+            <br />
+            Aparece como «ideas de regalo» para quienes vean esas bibliotecas.
+          </span>
+        </label>
+      )}
+
+      {sorted.length === 0 ? (
+        <EmptyState
+          icon="🎁"
+          title="Tu lista de deseos está vacía"
+          actions={
+            <button type="button" onClick={onBrowseCatalog} className="btn btn-gold">
+              🧭 Explorar catálogo
+            </button>
+          }
+        >
+          Abrí cualquier juego del catálogo o de las sugerencias y tocá <b>🎁 Lo quiero</b>.
+        </EmptyState>
+      ) : (
+        <ul className="space-y-2">
+          {sorted.map((wish) => (
+            <GameRow
+              key={wish.id}
+              game={wish}
+              players={players}
+              onOpen={() => onPreviewGame(wish)}
+              extra={
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button type="button" onClick={() => onAddWishToLibrary(wish)} className="chip chip-gold !py-1">
+                    ✨ ¡Lo conseguí!
+                  </button>
+                  <button type="button" onClick={() => onPreviewGame(wish)} className="chip !py-1">
+                    Ver ficha
+                  </button>
+                  <button type="button" onClick={() => onToggleWish(wish)} className="chip !py-1">
+                    Quitar
+                  </button>
+                </div>
+              }
+            />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 /* Cantidad de jugadores: arranca en «Todos» (sin filtro). Con + / − se elige un número
    y la lista se filtra; bajando de 1 o tocando «Todos» se vuelve a ver todo. */
@@ -244,14 +318,25 @@ export function LibraryScreen({
   onCopyAiPrompt,
   boostedKeys,
   onHideRecommendation,
-  onBoostRecommendation
+  onBoostRecommendation,
+  viewPrefs,
+  setViewPrefs,
+  wishlist,
+  onToggleWish,
+  wishShare,
+  setWishShare,
+  hasSharedLibraries,
+  onAddWishToLibrary
 }) {
   const [showFilters, setShowFilters] = useState(false);
+  const [favMode, setFavMode] = useState("favs"); // "favs" | "wish"
   const [accountOpen, setAccountOpen] = useState(false);
   const isFavs = mode === "favorites";
 
   const typesInLibrary = useMemo(() => [...new Set(games.map((g) => g.type).filter(Boolean))].sort(), [games]);
-  const activeFilters = [filters.type, filters.mode, filters.time].filter((v) => v !== "Todos").length;
+  const activeFilters = [filters.type, filters.mode, filters.time, filters.loan || "Todos"].filter((v) => v !== "Todos").length;
+  const lentCount = games.filter((g) => g.loan?.to).length;
+  const showingWishlist = isFavs && favMode === "wish";
   const set = (patch) => setFilters((prev) => ({ ...prev, ...patch }));
   const playableCount = games.filter((g) => isPlayable(g, players)).length;
   const hasPlayers = players !== null && players !== undefined;
@@ -286,7 +371,7 @@ export function LibraryScreen({
             <p className="eyebrow">{isFavs ? "Los de siempre" : "Tu estante"}</p>
             <h1 className="mt-1 text-4xl font-bold leading-none text-bone sm:text-5xl">{isFavs ? "Favoritos" : "Mi biblioteca"}</h1>
           </div>
-          {!libraryEmpty && (
+          {!libraryEmpty && !showingWishlist && (
             <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end">
               <p className="text-sm font-semibold text-bone/60">
                 {isFavs ? `${favs.length} marcados` : `${games.length} ${games.length === 1 ? "juego" : "juegos"}`}
@@ -300,12 +385,45 @@ export function LibraryScreen({
                   </>
                 )}
               </p>
-              <button type="button" onClick={onBrowseCatalog} className="btn btn-sm shrink-0">
-                🧭 Explorar catálogo
-              </button>
+              <div className="flex shrink-0 gap-2">
+                {lentCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      set({ loan: filters.loan === "Prestados" ? "Todos" : "Prestados" });
+                    }}
+                    className={`btn btn-sm ${filters.loan === "Prestados" ? "!border-ruby/60 !bg-ruby/15" : ""}`}
+                  >
+                    📤 {lentCount} {lentCount === 1 ? "prestado" : "prestados"}
+                  </button>
+                )}
+                <button type="button" onClick={onBrowseCatalog} className="btn btn-sm">
+                  🧭 Explorar catálogo
+                </button>
+              </div>
             </div>
           )}
         </section>
+
+        {isFavs && (
+          <div className="panel-felt grid grid-cols-2 gap-1 p-1" role="tablist">
+            {[
+              ["favs", `⭐ Favoritos (${favs.length})`],
+              ["wish", `🎁 Lo quiero (${wishlist.length})`]
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={favMode === id}
+                onClick={() => setFavMode(id)}
+                className={`tab !py-2.5 !text-sm ${favMode === id ? "tab-on" : ""}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {pendingUpload.length > 0 && (
           <Banner
@@ -346,7 +464,20 @@ export function LibraryScreen({
           </Banner>
         )}
 
-        {libraryEmpty ? (
+        {showingWishlist ? (
+          <WishlistSection
+            wishlist={wishlist}
+            players={players}
+            user={user}
+            wishShare={wishShare}
+            setWishShare={setWishShare}
+            hasSharedLibraries={hasSharedLibraries}
+            onPreviewGame={onPreviewGame}
+            onToggleWish={onToggleWish}
+            onAddWishToLibrary={onAddWishToLibrary}
+            onBrowseCatalog={onBrowseCatalog}
+          />
+        ) : libraryEmpty ? (
           <>
             <EmptyState
               icon="🗝️"
@@ -409,6 +540,9 @@ export function LibraryScreen({
               {showFilters && (
                 <div className="float-up mt-4 grid gap-4 border-t border-gold/15 pt-4 md:grid-cols-2">
                   <FilterGroup label="Duración" options={timeOptions} value={filters.time} onChange={(time) => set({ time })} />
+                  {lentCount > 0 && (
+                    <FilterGroup label="Dónde está" options={["En casa", "Prestados"]} value={filters.loan || "Todos"} onChange={(loan) => set({ loan })} />
+                  )}
                   <FilterGroup label="Modo" options={modeOptions} value={filters.mode} onChange={(mode) => set({ mode })} />
                   {typesInLibrary.length > 1 && <FilterGroup label="Tipo" options={typesInLibrary} value={filters.type} onChange={(type) => set({ type })} />}
                   <div className="md:col-span-2">
@@ -453,23 +587,49 @@ export function LibraryScreen({
               </EmptyState>
             )}
 
-            <section className="grid gap-4 pb-4 sm:grid-cols-2 xl:grid-cols-3">
-              {visibleGames.map((game, i) => (
-                <GameCard
-                  key={game.id}
-                  game={game}
-                  players={players}
-                  index={i}
-                  isFav={favs.includes(game.id)}
-                  onOpen={() => onOpenGame(game)}
-                  onToggleFav={onToggleFav}
-                />
-              ))}
-            </section>
+            {!loading && visibleGames.length > 0 && (
+              <ViewToolbar
+                sort={viewPrefs.sort}
+                setSort={(sort) => setViewPrefs((p) => ({ ...p, sort }))}
+                view={viewPrefs.view}
+                setView={(view) => setViewPrefs((p) => ({ ...p, view }))}
+                count={visibleGames.length}
+                label={`Mostrando ${visibleGames.length} de ${isFavs ? favs.length : games.length}`}
+              />
+            )}
+
+            {viewPrefs.view === "list" ? (
+              <ul className="space-y-2 pb-4">
+                {visibleGames.map((game) => (
+                  <GameRow
+                    key={game.id}
+                    game={game}
+                    players={players}
+                    isFav={favs.includes(game.id)}
+                    onOpen={() => onOpenGame(game)}
+                    onToggleFav={onToggleFav}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <section className="grid gap-4 pb-4 sm:grid-cols-2 xl:grid-cols-3">
+                {visibleGames.map((game, i) => (
+                  <GameCard
+                    key={game.id}
+                    game={game}
+                    players={players}
+                    index={i}
+                    isFav={favs.includes(game.id)}
+                    onOpen={() => onOpenGame(game)}
+                    onToggleFav={onToggleFav}
+                  />
+                ))}
+              </section>
+            )}
           </>
         )}
 
-        {isFavs && favs.length > 0 && (
+        {isFavs && !showingWishlist && favs.length > 0 && (
           <section className="pb-6">
             <div className="divider-ornament my-4 text-sm">✦</div>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

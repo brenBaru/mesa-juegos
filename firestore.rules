@@ -70,6 +70,12 @@ service cloud.firestore {
         allow update, delete: if isLibOwner(libId);
       }
 
+      // Lista de deseos de cada miembro («ideas de regalo»): la ven todos, la escribe cada uno.
+      match /wishes/{uid} {
+        allow read: if true;
+        allow write: if signedIn() && request.auth.uid == uid && isMember(libId);
+      }
+
       // Prueba del código al unirse: cada uno escribe/lee solo la suya.
       match /joins/{uid} {
         allow read, create, update: if signedIn() && request.auth.uid == uid;

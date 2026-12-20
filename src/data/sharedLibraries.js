@@ -8,6 +8,7 @@ import {
   increment,
   onSnapshot,
   serverTimestamp,
+  setDoc,
   updateDoc,
   writeBatch
 } from "firebase/firestore";
@@ -37,6 +38,8 @@ const inviteRef = (libId) => doc(db, "libraries", libId, "secrets", "invite");
 const joinRef = (libId, uid) => doc(db, "libraries", libId, "joins", uid);
 const pointerRef = (uid, libId) => doc(db, "users", uid, "libraries", libId);
 const pointersCol = (uid) => collection(db, "users", uid, "libraries");
+const wishesCol = (libId) => collection(db, "libraries", libId, "wishes");
+const wishesRef = (libId, uid) => doc(db, "libraries", libId, "wishes", uid);
 
 export function randomCode(length = 12) {
   const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -61,35 +64,19 @@ export function inviteLink(libId, code) {
 /* ── Suscripciones ── */
 
 export function subscribeMyLibraries(uid, callback, onError) {
-  return onSnapshot(
-    pointersCol(uid),
-    (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-    onError
-  );
+  return onSnapshot(pointersCol(uid), (snap) => callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), onError);
 }
 
 export function subscribeLibrary(libId, callback, onError) {
-  return onSnapshot(
-    libRef(libId),
-    (snap) => callback(snap.exists() ? { id: snap.id, ...snap.data() } : null),
-    onError
-  );
+  return onSnapshot(libRef(libId), (snap) => callback(snap.exists() ? { id: snap.id, ...snap.data() } : null), onError);
 }
 
 export function subscribeLibraryGames(libId, callback, onError) {
-  return onSnapshot(
-    libGamesCol(libId),
-    (snap) => callback(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
-    onError
-  );
+  return onSnapshot(libGamesCol(libId), (snap) => callback(snap.docs.map((d) => ({ ...d.data(), id: d.id }))), onError);
 }
 
 export function subscribeMembers(libId, callback, onError) {
-  return onSnapshot(
-    membersCol(libId),
-    (snap) => callback(snap.docs.map((d) => ({ ...d.data(), uid: d.id }))),
-    onError
-  );
+  return onSnapshot(membersCol(libId), (snap) => callback(snap.docs.map((d) => ({ ...d.data(), uid: d.id }))), onError);
 }
 
 export function subscribeInvite(libId, callback) {
@@ -158,6 +145,7 @@ export async function joinLibrary(user, library, code) {
 
 export async function leaveLibrary(user, libId) {
   const batch = writeBatch(db);
+  batch.delete(wishesRef(libId, user.uid));
   batch.delete(memberRef(libId, user.uid));
   batch.delete(pointerRef(user.uid, libId));
   await batch.commit();
@@ -194,7 +182,7 @@ export async function deleteLibrary(user, libId, gameIds, memberIds) {
 }
 
 /* Datos que viajan a la biblioteca compartida: lo necesario para mostrar la carta y la guía. */
-function sharedGamePayload(game) {
+export function sharedGamePayload(game) {
   const payload = {
     name: game.name,
     min: Number(game.min) || 1,
@@ -280,4 +268,88 @@ export async function shareGameToLibrary(libId, user, game, owners) {
   const id = gameKey(game);
   const snap = await getDoc(libGameRef(libId, id));
   return addGamesToLibrary(libId, user, [{ game, owners }], snap.exists() ? [id] : []);
+}
+
+/* ── Juegos que mantienen sus datos ──
+   Cuando guardás un juego en tu biblioteca, se actualiza en las compartidas donde figura
+   y vos sos dueña/o (o lo cargaste). Si tu versión no tiene guía o descripción, no borra
+   la que haya escrito otra persona. También refleja si lo tenés prestado. */
+function syncPatch(user, game) {
+  const me = firstName(user);
+  const payload = sharedGamePayload(game);
+  if (!payload.setup.length) delete payload.setup;
+  if (!payload.howTo.length) delete payload.howTo;
+  if (!payload.playerSetups.length) delete payload.playerSetups;
+  if (!payload.vibe) delete payload.vibe;
+  return {
+    ...payload,
+    lentOut: game.loan?.to ? arrayUnion(me) : arrayRemove(me),
+    syncedBy: me,
+    updatedAt: serverTimestamp()
+  };
+}
+
+function isMine(user, sharedGame) {
+  return (sharedGame.owners || []).includes(firstName(user)) || sharedGame.addedBy === user.uid;
+}
+
+export async function syncGameToLibraries(user, libIds, game) {
+  const id = gameKey(game);
+  let updated = 0;
+  for (const libId of libIds) {
+    try {
+      const snap = await getDoc(libGameRef(libId, id));
+      if (!snap.exists() || !isMine(user, snap.data())) continue;
+      await updateDoc(libGameRef(libId, id), syncPatch(user, game));
+      updated += 1;
+    } catch (error) {
+      console.warn("No se pudo sincronizar con", libId, error?.code || error);
+    }
+  }
+  return updated;
+}
+
+/* Botón «Actualizar desde mi biblioteca» dentro de una compartida. */
+export async function syncLibraryFromMine(libId, user, myGames, libraryGames) {
+  const mineByKey = new Map(myGames.map((g) => [gameKey(g), g]));
+  const batch = writeBatch(db);
+  let updated = 0;
+  libraryGames.forEach((shared) => {
+    const mine = mineByKey.get(shared.id);
+    if (!mine || !isMine(user, shared)) return;
+    batch.update(libGameRef(libId, shared.id), syncPatch(user, mine));
+    updated += 1;
+  });
+  if (updated) await batch.commit();
+  return updated;
+}
+
+/* ── Lista de deseos compartida como «ideas de regalo» ── */
+export function subscribeWishes(libId, callback) {
+  return onSnapshot(
+    wishesCol(libId),
+    (snap) => callback(snap.docs.map((d) => ({ ...d.data(), uid: d.id }))),
+    () => callback([])
+  );
+}
+
+export async function publishWishes(user, libIds, wishes) {
+  const games = wishes.map(({ id, name, min, max, timeMin, timeMax, bggId, bggRating, bestPlayers }) => {
+    const item = { id, name, min, max, timeMin, timeMax };
+    if (bggId) item.bggId = bggId;
+    if (bggRating) item.bggRating = bggRating;
+    if (bestPlayers) item.bestPlayers = bestPlayers;
+    return item;
+  });
+  await Promise.all(
+    libIds.map((libId) =>
+      setDoc(wishesRef(libId, user.uid), { name: firstName(user), games, updatedAt: serverTimestamp() }).catch((error) =>
+        console.warn("No se pudo publicar la lista de deseos en", libId, error?.code || error)
+      )
+    )
+  );
+}
+
+export async function clearWishes(user, libIds) {
+  await Promise.all(libIds.map((libId) => deleteDoc(wishesRef(libId, user.uid)).catch(() => {})));
 }
