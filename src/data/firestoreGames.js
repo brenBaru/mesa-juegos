@@ -77,3 +77,20 @@ export async function upsertGames(uid, games) {
   });
   await batch.commit();
 }
+
+/* ── Lista de deseos: users/{uid}/wishlist/{gameKey} ── */
+export function subscribeWishlist(uid, callback) {
+  return onSnapshot(
+    collection(db, "users", uid, "wishlist"),
+    (snapshot) => callback(snapshot.docs.map((d) => ({ ...d.data(), id: d.id }))),
+    () => callback([])
+  );
+}
+
+export async function setWish(uid, wish) {
+  await setDoc(doc(db, "users", uid, "wishlist", wish.id), wish);
+}
+
+export async function removeWish(uid, id) {
+  await deleteDoc(doc(db, "users", uid, "wishlist", id));
+}

@@ -28,9 +28,29 @@ import {
   subscribeLibraryGames,
   subscribeMembers,
   updateLibraryInfo,
-  viewLink
+  viewLink,
+  subscribeWishes,
+  syncLibraryFromMine
 } from "../data/sharedLibraries";
-import { cleanVibe, gameKey, gameTags, isPlayable, normalizeKey, timeText } from "../utils/gameUtils";
+import { cleanVibe, gameKey, gameTags, isPlayable, normalizeKey, sortGames, timeText } from "../utils/gameUtils";
+import { GameRow } from "../components/GameRow";
+import { ViewToolbar } from "../components/ViewToolbar";
+
+/* Dueños de un juego compartido, marcando a quién se lo prestaron (sin decir a quién). */
+function OwnerTags({ game, me }) {
+  const lent = new Set(game.lentOut || []);
+  if (!(game.owners || []).length) return <span className="text-xs italic text-bone/40">Sin dueño marcado</span>;
+  return game.owners.map((o) => (
+    <span
+      key={o}
+      title={lent.has(o) ? `${o} lo tiene prestado ahora` : undefined}
+      className={`rounded-md px-2 py-0.5 text-xs font-bold ${o === me ? "bg-gold text-ink" : "bg-gold/10 text-gold"} ${lent.has(o) ? "opacity-70" : ""}`}
+    >
+      {o}
+      {lent.has(o) ? " · 📤 prestado" : ""}
+    </span>
+  ));
+}
 
 /* ── Compartir: link para mirar / link para colaborar ── */
 async function shareOrCopy(url, title, text, showToast) {
@@ -370,8 +390,9 @@ function SharedGameSheet({ game, library, players, user, isMember, me, knownOwne
           <div className="mt-2 flex flex-wrap gap-1.5">
             {owners.length ? (
               owners.map((o) => (
-                <Chip key={o} variant="gold">
+                <Chip key={o} variant={(game.lentOut || []).includes(o) ? "danger" : "gold"}>
                   🎲 {o}
+                  {(game.lentOut || []).includes(o) ? " · prestado ahora" : ""}
                 </Chip>
               ))
             ) : (
@@ -547,7 +568,10 @@ export function SharedLibraryScreen({
   onTitle,
   isVisitorWithoutApp,
   onEnterApp,
-  showToast
+  showToast,
+  onPreviewGame,
+  viewPrefs,
+  setViewPrefs
 }) {
   const [library, setLibrary] = useState(undefined);
   const [games, setGames] = useState([]);
@@ -558,15 +582,19 @@ export function SharedLibraryScreen({
   const [openGameId, setOpenGameId] = useState(null);
   const [modal, setModal] = useState(null); // "share" | "add" | "settings"
   const [joining, setJoining] = useState(false);
+  const [wishes, setWishes] = useState([]);
+  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     const offLib = subscribeLibrary(libId, setLibrary, () => setLibrary(null));
     const offGames = subscribeLibraryGames(libId, setGames, () => setGames([]));
     const offMembers = subscribeMembers(libId, setMembers, () => setMembers([]));
+    const offWishes = subscribeWishes(libId, setWishes);
     return () => {
       offLib();
       offGames();
       offMembers();
+      offWishes();
     };
   }, [libId]);
 
@@ -608,12 +636,12 @@ export function SharedLibraryScreen({
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return games
+    const list = games
       .filter((g) => ownerFilter === "Todos" || (g.owners || []).includes(ownerFilter))
       .filter((g) => isPlayable(g, players))
-      .filter((g) => !q || g.name.toLowerCase().includes(q))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [games, ownerFilter, query, players]);
+      .filter((g) => !q || g.name.toLowerCase().includes(q));
+    return sortGames(list, viewPrefs.sort);
+  }, [games, ownerFilter, query, players, viewPrefs.sort]);
 
   const openGame = games.find((g) => g.id === openGameId);
 
@@ -795,6 +823,31 @@ export function SharedLibraryScreen({
             <button type="button" onClick={() => setModal("add")} className="btn !min-h-[52px]">
               <Plus size={18} /> Buscar o cargar a mano
             </button>
+            {myGames.length > 0 && games.length > 0 && (
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={async () => {
+                  setSyncing(true);
+                  try {
+                    const n = await syncLibraryFromMine(library.id, user, myGames, games);
+                    showToast(
+                      n ? `Actualizamos ${n} ${n === 1 ? "juego" : "juegos"} con los datos de tu biblioteca.` : "No había juegos tuyos para actualizar.",
+                      "🔄"
+                    );
+                  } catch (error) {
+                    console.error(error);
+                    showToast("No se pudo actualizar.", "⚠️");
+                  } finally {
+                    setSyncing(false);
+                  }
+                }}
+                className="btn btn-quiet !min-h-[52px]"
+                title="Copia guías, descripciones y datos de tus juegos a esta biblioteca"
+              >
+                <RefreshCw size={16} className={syncing ? "animate-spin" : ""} /> {syncing ? "Actualizando…" : "Actualizar desde mi biblioteca"}
+              </button>
+            )}
           </div>
         )}
 
@@ -809,22 +862,68 @@ export function SharedLibraryScreen({
             Probá con otra persona o cantidad de jugadores.
           </EmptyState>
         ) : (
-          <section className="grid gap-4 pb-4 sm:grid-cols-2 xl:grid-cols-3">
-            {visible.map((game, i) => (
-              <GameCard key={game.id} game={game} players={players} index={i} onOpen={() => setOpenGameId(game.id)}>
-                <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                  {(game.owners || []).length ? (
-                    game.owners.map((o) => (
-                      <span key={o} className={`rounded-md px-2 py-0.5 text-xs font-bold ${o === me ? "bg-gold text-ink" : "bg-gold/10 text-gold"}`}>
-                        {o}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-xs italic text-bone/40">Sin dueño marcado</span>
-                  )}
-                </div>
-              </GameCard>
-            ))}
+          <>
+            <ViewToolbar
+              sort={viewPrefs.sort}
+              setSort={(sort) => setViewPrefs((p) => ({ ...p, sort }))}
+              view={viewPrefs.view}
+              setView={(view) => setViewPrefs((p) => ({ ...p, view }))}
+              count={visible.length}
+              label=""
+            />
+            {viewPrefs.view === "list" ? (
+              <ul className="space-y-2 pb-4">
+                {visible.map((game) => (
+                  <GameRow
+                    key={game.id}
+                    game={game}
+                    players={players}
+                    onOpen={() => setOpenGameId(game.id)}
+                    extra={
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        <OwnerTags game={game} me={me} />
+                      </div>
+                    }
+                  />
+                ))}
+              </ul>
+            ) : (
+              <section className="grid gap-4 pb-4 sm:grid-cols-2 xl:grid-cols-3">
+                {visible.map((game, i) => (
+                  <GameCard key={game.id} game={game} players={players} index={i} onOpen={() => setOpenGameId(game.id)}>
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                      <OwnerTags game={game} me={me} />
+                    </div>
+                  </GameCard>
+                ))}
+              </section>
+            )}
+          </>
+        )}
+
+        {wishes.some((w) => (w.games || []).length) && (
+          <section className="pb-4">
+            <div className="divider-ornament my-4 text-sm">🎁</div>
+            <p className="eyebrow !text-plum">Ideas de regalo</p>
+            <h2 className="mt-1 text-2xl font-bold text-bone">Lo que les gustaría tener</h2>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {wishes
+                .filter((w) => (w.games || []).length)
+                .map((w) => (
+                  <div key={w.uid} className="panel p-4">
+                    <p className="font-display text-lg font-bold text-bone">{w.uid === user?.uid ? "Vos" : w.name}</p>
+                    <ul className="mt-2 flex flex-wrap gap-1.5">
+                      {w.games.map((g) => (
+                        <li key={g.id}>
+                          <button type="button" onClick={() => onPreviewGame(g)} className="chip chip-plum !py-1">
+                            🎁 {g.name}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+            </div>
           </section>
         )}
 

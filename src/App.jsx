@@ -1,10 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "./hooks/useAuth";
-import { deleteGame, setFavs as saveFavsToFirestore, subscribeFavs, subscribeGames, upsertGame, upsertGames } from "./data/firestoreGames";
+import {
+  deleteGame,
+  removeWish,
+  setFavs as saveFavsToFirestore,
+  setWish,
+  subscribeFavs,
+  subscribeGames,
+  subscribeWishlist,
+  upsertGame,
+  upsertGames
+} from "./data/firestoreGames";
 import { curatedGuides } from "./data/curatedGuides";
 import { APP_NAME } from "./data/options";
 import { AI_PROMPT } from "./data/aiPrompt";
-import { subscribeMyLibraries } from "./data/sharedLibraries";
+import { clearWishes, publishWishes, subscribeMyLibraries, syncGameToLibraries } from "./data/sharedLibraries";
 import { ToastMessage } from "./components/ui/ToastMessage";
 import { BottomNav } from "./components/BottomNav";
 import { DiceRoller } from "./components/DiceRoller";
@@ -16,7 +26,7 @@ import { AddGameScreen } from "./screens/AddGameScreen";
 import { LibrariesScreen } from "./screens/LibrariesScreen";
 import { SharedLibraryScreen } from "./screens/SharedLibraryScreen";
 import { normalizeCatalogGame } from "./utils/catalogUtils";
-import { gameKey, isPlayable, timeLabel, toLibraryGame } from "./utils/gameUtils";
+import { gameKey, isPlayable, sortGames, timeLabel, toLibraryGame, wishFromGame } from "./utils/gameUtils";
 import { getRecommendationKey, getRecommendedGames } from "./utils/recommendationUtils";
 
 const LS = {
@@ -25,7 +35,10 @@ const LS = {
   feedback: "mesa-juegos-recommendation-feedback",
   offline: "mesa-juegos-offline",
   legacyDismissed: "mesa-juegos-legacy-dismissed",
-  uploadDismissed: "mesa-juegos-upload-dismissed"
+  uploadDismissed: "mesa-juegos-upload-dismissed",
+  wishlist: "mesa-juegos-wishlist",
+  wishShare: "mesa-juegos-wish-share",
+  viewPrefs: "mesa-juegos-view"
 };
 
 function readLS(key, fallback) {
@@ -59,7 +72,7 @@ function urlForRoute(route) {
   return "/";
 }
 
-export const emptyFilters = { query: "", type: "Todos", mode: "Todos", time: "Todos" };
+export const emptyFilters = { query: "", type: "Todos", mode: "Todos", time: "Todos", loan: "Todos" };
 
 export default function App() {
   const { user, authLoading, loginGoogle, logout } = useAuth();
@@ -97,6 +110,10 @@ export default function App() {
   const [cloudFavs, setCloudFavs] = useState([]);
   const [cloudLoading, setCloudLoading] = useState(false);
   const [myLibraries, setMyLibraries] = useState([]);
+  const [localWishes, setLocalWishes] = useState(() => readLS(LS.wishlist, []));
+  const [cloudWishes, setCloudWishes] = useState([]);
+  const [wishShare, setWishShare] = useState(() => readLS(LS.wishShare, true));
+  const [viewPrefs, setViewPrefs] = useState(() => readLS(LS.viewPrefs, { sort: "name", view: "cards" }));
 
   const [catalog, setCatalog] = useState([]);
   const [catalogState, setCatalogState] = useState("idle");
@@ -106,6 +123,8 @@ export default function App() {
 
   const games = user ? cloudGames : localGames;
   const favs = user ? cloudFavs : localFavs;
+  const wishlist = user ? cloudWishes : localWishes;
+  const libIds = useMemo(() => myLibraries.map((l) => l.id), [myLibraries]);
 
   /* ── Navegación con soporte para el botón «atrás» del navegador/celular ── */
   const navigate = useCallback((next, { replace = false } = {}) => {
@@ -145,6 +164,7 @@ export default function App() {
       setCloudGames([]);
       setCloudFavs([]);
       setMyLibraries([]);
+      setCloudWishes([]);
       return undefined;
     }
     setCloudLoading(true);
@@ -154,7 +174,9 @@ export default function App() {
     });
     const offFavs = subscribeFavs(user.uid, setCloudFavs);
     const offLibs = subscribeMyLibraries(user.uid, setMyLibraries, () => setMyLibraries([]));
+    const offWishes = subscribeWishlist(user.uid, setCloudWishes);
     return () => {
+      offWishes();
       offGames();
       offFavs();
       offLibs();
@@ -188,10 +210,13 @@ export default function App() {
   /* ── Operaciones sobre la biblioteca personal ── */
   const saveGame = useCallback(
     async (game) => {
-      if (user) await upsertGame(user.uid, game);
-      else setLocalGames((prev) => (prev.some((g) => g.id === game.id) ? prev.map((g) => (g.id === game.id ? game : g)) : [game, ...prev]));
+      if (user) {
+        await upsertGame(user.uid, game);
+        // Mantener al día la copia en las bibliotecas compartidas donde figura (en segundo plano).
+        if (libIds.length) syncGameToLibraries(user, libIds, game).catch(() => {});
+      } else setLocalGames((prev) => (prev.some((g) => g.id === game.id) ? prev.map((g) => (g.id === game.id ? game : g)) : [game, ...prev]));
     },
-    [user]
+    [user, libIds]
   );
 
   const saveGames = useCallback(
@@ -232,6 +257,48 @@ export default function App() {
     [user, favs]
   );
 
+  /* ── Lista de deseos ── */
+  useEffect(() => {
+    if (!user) writeLS(LS.wishlist, localWishes);
+  }, [localWishes, user]);
+  useEffect(() => writeLS(LS.viewPrefs, viewPrefs), [viewPrefs]);
+  useEffect(() => writeLS(LS.wishShare, wishShare), [wishShare]);
+
+  async function dropWish(id) {
+    if (user) await removeWish(user.uid, id);
+    else setLocalWishes((prev) => prev.filter((w) => w.id !== id));
+  }
+
+  const toggleWish = async (game) => {
+    const id = gameKey(game);
+    try {
+      if (wishlist.some((w) => w.id === id)) {
+        await dropWish(id);
+        showToast(`${game.name} salió de «Lo quiero».`, "↩️");
+      } else {
+        const wish = wishFromGame(game);
+        if (user) await setWish(user.uid, wish);
+        else setLocalWishes((prev) => [wish, ...prev]);
+        showToast(`${game.name} quedó en tu lista de deseos.`, "🎁");
+      }
+    } catch (error) {
+      console.error(error);
+      showToast("No se pudo actualizar la lista de deseos.", "⚠️");
+    }
+  };
+
+  // Publicar la lista de deseos en las bibliotecas compartidas («ideas de regalo»).
+  const wishSignature = JSON.stringify([wishShare, libIds, wishlist.map((w) => w.id).sort()]);
+  useEffect(() => {
+    if (!user || !libIds.length) return undefined;
+    const timer = window.setTimeout(() => {
+      if (wishShare) publishWishes(user, libIds, wishlist);
+      else clearWishes(user, libIds);
+    }, 800);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, wishSignature]);
+
   const addToMyLibrary = useCallback(
     async (source, { open = false, silent = false } = {}) => {
       const existing = games.find((g) => gameKey(g) === gameKey(source));
@@ -243,7 +310,13 @@ export default function App() {
       const game = toLibraryGame(source);
       try {
         await saveGame(game);
-        if (!silent) showToast(`${game.name} se sumó a tu biblioteca.`, "✨");
+        const wished = wishlist.find((w) => w.id === gameKey(game));
+        if (wished) await dropWish(wished.id);
+        if (!silent)
+          showToast(
+            wished ? `¡Lo conseguiste! ${game.name} pasó de «Lo quiero» a tu biblioteca.` : `${game.name} se sumó a tu biblioteca.`,
+            wished ? "🎁" : "✨"
+          );
         if (open) navigate({ screen: "detail", gameId: game.id });
         return game;
       } catch (error) {
@@ -252,7 +325,8 @@ export default function App() {
         return null;
       }
     },
-    [games, saveGame, showToast, navigate]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [games, saveGame, showToast, navigate, wishlist]
   );
 
   /* ── Banners de migración ── */
@@ -302,15 +376,16 @@ export default function App() {
   /* ── Lista visible ── */
   const visibleGames = useMemo(() => {
     const q = filters.query.trim().toLowerCase();
-    return games
+    const list = games
       .filter((g) => route.screen !== "favorites" || favs.includes(g.id))
       .filter((g) => isPlayable(g, players))
       .filter((g) => filters.type === "Todos" || g.type === filters.type)
       .filter((g) => filters.mode === "Todos" || g.mode === filters.mode)
       .filter((g) => filters.time === "Todos" || timeLabel(g) === filters.time)
-      .filter((g) => !q || `${g.name} ${g.type} ${g.mode} ${g.vibe}`.toLowerCase().includes(q))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [games, favs, players, filters, route.screen]);
+      .filter((g) => !filters.loan || filters.loan === "Todos" || (filters.loan === "Prestados" ? Boolean(g.loan?.to) : !g.loan?.to))
+      .filter((g) => !q || `${g.name} ${g.type} ${g.mode} ${g.vibe} ${g.loan?.to || ""}`.toLowerCase().includes(q));
+    return sortGames(list, viewPrefs.sort);
+  }, [games, favs, players, filters, route.screen, viewPrefs.sort]);
 
   const diceCandidates = visibleGames;
 
@@ -529,6 +604,9 @@ export default function App() {
           setOffline(true);
           goTab("library");
         }}
+        onPreviewGame={(game) => setPreview({ game })}
+        viewPrefs={viewPrefs}
+        setViewPrefs={setViewPrefs}
       />
     );
   } else {
@@ -561,6 +639,14 @@ export default function App() {
         onBrowseCatalog={() => goTab("add")}
         onCopyAiPrompt={copyAiPrompt}
         boostedKeys={boostedKeys}
+        viewPrefs={viewPrefs}
+        setViewPrefs={setViewPrefs}
+        wishlist={wishlist}
+        onToggleWish={toggleWish}
+        wishShare={wishShare}
+        setWishShare={setWishShare}
+        hasSharedLibraries={libIds.length > 0}
+        onAddWishToLibrary={(wish) => addToMyLibrary(wish)}
         onHideRecommendation={hideRecommendation}
         onBoostRecommendation={boostRecommendation}
       />
@@ -586,6 +672,8 @@ export default function App() {
             setPreview(null);
             openGame(game);
           }}
+          wished={wishlist.some((w) => w.id === gameKey(preview.game))}
+          onToggleWish={() => toggleWish(preview.game)}
           onMoreLike={preview.withFeedback ? () => boostRecommendation(preview.game) : null}
           onNotInterested={preview.withFeedback ? () => hideRecommendation(preview.game) : null}
         />
