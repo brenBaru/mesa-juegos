@@ -1,21 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  BookmarkPlus,
-  Check,
-  Copy,
-  Eye,
-  LogIn,
-  MessageCircle,
-  PenLine,
-  Plus,
-  RefreshCw,
-  Search,
-  Share2,
-  Trash2,
-  UserPlus,
-  Users,
-  X
-} from "lucide-react";
+import { BookmarkPlus, Check, Copy, Eye, LogIn, MessageCircle, PenLine, Plus, RefreshCw, Search, Share2, Trash2, UserPlus, Users, X } from "lucide-react";
 import { TopBar } from "../components/TopBar";
 import { GameCard } from "../components/GameCard";
 import { GuideView } from "../components/GuideView";
@@ -81,12 +65,7 @@ function LinkCard({ icon: Icon, title, text, url, shareText, libraryName, showTo
         <button type="button" onClick={() => shareOrCopy(url, libraryName, shareText, showToast)} className="btn btn-sm">
           <Share2 size={14} /> Compartir
         </button>
-        <a
-          href={`https://wa.me/?text=${encodeURIComponent(`${shareText} ${url}`)}`}
-          target="_blank"
-          rel="noreferrer"
-          className="btn btn-sm"
-        >
+        <a href={`https://wa.me/?text=${encodeURIComponent(`${shareText} ${url}`)}`} target="_blank" rel="noreferrer" className="btn btn-sm">
           <MessageCircle size={14} /> WhatsApp
         </a>
       </div>
@@ -149,10 +128,10 @@ function ShareModal({ open, onClose, library, inviteCode, isOwner, showToast }) 
 }
 
 /* ── Sumar juegos a la biblioteca compartida ── */
-function AddGamesModal({ open, onClose, library, user, myGames, catalog, knownOwners, existingKeys, showToast }) {
-  const [tab, setTab] = useState(myGames.length ? "mine" : "search");
+function AddGamesModal({ open, onClose, library, user, myGames, catalog, knownOwners, existingKeys, showToast, initialTab, preselectAll }) {
+  const [tab, setTab] = useState(initialTab || (myGames.length ? "mine" : "search"));
   const [owners, setOwners] = useState(() => [firstName(user)]);
-  const [picked, setPicked] = useState(() => new Set());
+  const [picked, setPicked] = useState(() => (preselectAll ? new Set(myGames.filter((g) => !existingKeys.has(gameKey(g))).map((g) => g.id)) : new Set()));
   const [query, setQuery] = useState("");
   const [manual, setManual] = useState({ name: "", min: 2, max: 6 });
   const [busy, setBusy] = useState(false);
@@ -197,7 +176,14 @@ function AddGamesModal({ open, onClose, library, user, myGames, catalog, knownOw
           ["mine", "De mi biblioteca"],
           ["search", "Buscar o a mano"]
         ].map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`tab !py-2 !text-sm ${tab === id ? "tab-on" : ""}`}>
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`tab !py-2 !text-sm ${tab === id ? "tab-on" : ""}`}
+          >
             {label}
           </button>
         ))}
@@ -244,7 +230,9 @@ function AddGamesModal({ open, onClose, library, user, myGames, catalog, knownOw
                           on ? "border-gold/60 bg-gold/10" : "border-bone/10 bg-black/20 hover:border-gold/30"
                         }`}
                       >
-                        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${on ? "border-gold bg-gold text-ink" : "border-bone/30"}`}>
+                        <span
+                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${on ? "border-gold bg-gold text-ink" : "border-bone/30"}`}
+                        >
                           {on && <Check size={14} strokeWidth={3} />}
                         </span>
                         <span className="min-w-0 flex-1 truncate font-semibold text-bone">{g.name}</span>
@@ -285,7 +273,12 @@ function AddGamesModal({ open, onClose, library, user, myGames, catalog, knownOw
                         {g.min}–{g.max} jugadores · {timeText(g)}
                       </span>
                     </span>
-                    <button type="button" disabled={busy || !owners.length} onClick={() => submit([{ game: g, owners }])} className="btn btn-sm btn-gold shrink-0">
+                    <button
+                      type="button"
+                      disabled={busy || !owners.length}
+                      onClick={() => submit([{ game: g, owners }])}
+                      className="btn btn-sm btn-gold shrink-0"
+                    >
                       {inLib ? "Lo tengo" : "Sumar"}
                     </button>
                   </li>
@@ -305,7 +298,13 @@ function AddGamesModal({ open, onClose, library, user, myGames, catalog, knownOw
             onClick={() =>
               submit([
                 {
-                  game: { name: manual.name.trim(), min: Number(manual.min) || 1, max: Math.max(Number(manual.min) || 1, Number(manual.max) || 1), timeMin: 30, timeMax: 30 },
+                  game: {
+                    name: manual.name.trim(),
+                    min: Number(manual.min) || 1,
+                    max: Math.max(Number(manual.min) || 1, Number(manual.max) || 1),
+                    timeMin: 30,
+                    timeMax: 30
+                  },
                   owners
                 }
               ]).then(() => setManual({ name: "", min: 2, max: 6 }))
@@ -333,7 +332,9 @@ function SharedGameSheet({ game, library, players, user, isMember, me, knownOwne
     <Modal open onClose={onClose} eyebrow={gameTags(game).join(" · ") || "Juego"} title={game.name} wide>
       {cleanVibe(game.vibe) && <p className="-mt-2 mb-3 text-sm leading-6 text-bone/70">{cleanVibe(game.vibe)}</p>}
       <div className="flex flex-wrap gap-1.5">
-        {players && <Chip variant={isPlayable(game, players) ? "ok" : "danger"}>{isPlayable(game, players) ? `Entra con ${players}` : `No entra con ${players}`}</Chip>}
+        {players && (
+          <Chip variant={isPlayable(game, players) ? "ok" : "danger"}>{isPlayable(game, players) ? `Entra con ${players}` : `No entra con ${players}`}</Chip>
+        )}
         <Chip>
           <Users size={12} /> {game.min}–{game.max}
         </Chip>
@@ -367,13 +368,23 @@ function SharedGameSheet({ game, library, players, user, isMember, me, knownOwne
           </div>
         ) : (
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {owners.length ? owners.map((o) => <Chip key={o} variant="gold">🎲 {o}</Chip>) : <span className="text-sm text-bone/50">Nadie marcado todavía.</span>}
+            {owners.length ? (
+              owners.map((o) => (
+                <Chip key={o} variant="gold">
+                  🎲 {o}
+                </Chip>
+              ))
+            ) : (
+              <span className="text-sm text-bone/50">Nadie marcado todavía.</span>
+            )}
           </div>
         )}
         {isMember && !editOwners && (
           <button
             type="button"
-            onClick={() => (iHaveIt ? removeOwner(library.id, game.id, me) : addOwner(library.id, game.id, me)).catch(() => showToast("No se pudo actualizar.", "⚠️"))}
+            onClick={() =>
+              (iHaveIt ? removeOwner(library.id, game.id, me) : addOwner(library.id, game.id, me)).catch(() => showToast("No se pudo actualizar.", "⚠️"))
+            }
             className={`btn btn-sm mt-3 ${iHaveIt ? "" : "btn-mint"}`}
           >
             {iHaveIt ? "En realidad no lo tengo" : "¡Yo también lo tengo!"}
@@ -429,7 +440,12 @@ function SettingsModal({ open, onClose, library, user, isOwner, games, members, 
           <Field label="Nombre" value={name} onChange={setName} />
           <div className="flex flex-wrap gap-2">
             {LIBRARY_EMOJIS.map((e) => (
-              <button key={e} type="button" onClick={() => setEmoji(e)} className={`flex h-10 w-10 items-center justify-center rounded-xl border text-xl ${emoji === e ? "border-gold bg-gold/15" : "border-bone/10 bg-black/20"}`}>
+              <button
+                key={e}
+                type="button"
+                onClick={() => setEmoji(e)}
+                className={`flex h-10 w-10 items-center justify-center rounded-xl border text-xl ${emoji === e ? "border-gold bg-gold/15" : "border-bone/10 bg-black/20"}`}
+              >
                 {e}
               </button>
             ))}
@@ -439,7 +455,9 @@ function SettingsModal({ open, onClose, library, user, isOwner, games, members, 
             type="button"
             disabled={!name.trim()}
             onClick={async () => {
-              await updateLibraryInfo(user, library.id, { name: name.trim(), emoji, description: description.trim() }).catch(() => showToast("No se pudo guardar.", "⚠️"));
+              await updateLibraryInfo(user, library.id, { name: name.trim(), emoji, description: description.trim() }).catch(() =>
+                showToast("No se pudo guardar.", "⚠️")
+              );
               showToast("Guardado.", "🏰");
               onClose();
             }}
@@ -455,7 +473,11 @@ function SettingsModal({ open, onClose, library, user, isOwner, games, members, 
         <ul className="space-y-1.5">
           {members.map((m) => (
             <li key={m.uid} className="flex items-center gap-2 text-sm text-bone/80">
-              {m.photoURL ? <img src={m.photoURL} alt="" className="h-7 w-7 rounded-full" referrerPolicy="no-referrer" /> : <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gold/15 text-xs">🎲</span>}
+              {m.photoURL ? (
+                <img src={m.photoURL} alt="" className="h-7 w-7 rounded-full" referrerPolicy="no-referrer" />
+              ) : (
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gold/15 text-xs">🎲</span>
+              )}
               {m.name}
               <span className="text-xs text-bone/40">{m.role === "owner" ? "· creó la biblioteca" : "· colabora"}</span>
             </li>
@@ -571,6 +593,18 @@ export function SharedLibraryScreen({
 
   const existingKeys = useMemo(() => new Set(games.map((g) => g.id)), [games]);
   const myKeys = useMemo(() => new Set(myGames.map(gameKey)), [myGames]);
+
+  // Juegos que pasan el filtro de jugadores y la búsqueda (antes de elegir persona): base de los conteos.
+  const baseFiltered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return games.filter((g) => isPlayable(g, players)).filter((g) => !q || g.name.toLowerCase().includes(q));
+  }, [games, query, players]);
+  const ownerCounts = useMemo(() => {
+    const counts = new Map();
+    baseFiltered.forEach((g) => (g.owners || []).forEach((o) => counts.set(o, (counts.get(o) || 0) + 1)));
+    return counts;
+  }, [baseFiltered]);
+  const pendingMine = myGames.filter((g) => !existingKeys.has(gameKey(g))).length;
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -716,26 +750,64 @@ export function SharedLibraryScreen({
             </div>
           </div>
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {["Todos", ...knownOwners].map((name) => (
-              <button key={name} type="button" onClick={() => setOwnerFilter(name)} className={`chip !py-1.5 ${ownerFilter === name ? "chip-active" : ""}`}>
-                {name === "Todos" ? "De todos" : `De ${name}`}
-              </button>
-            ))}
+            {["Todos", ...knownOwners].map((name) => {
+              const count = name === "Todos" ? baseFiltered.length : ownerCounts.get(name) || 0;
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => setOwnerFilter(name)}
+                  className={`chip !py-1.5 ${ownerFilter === name ? "chip-active" : ""} ${count === 0 && ownerFilter !== name ? "opacity-50" : ""}`}
+                >
+                  {name === "Todos" ? "De todos" : `De ${name}`}
+                  <span className={`rounded-full px-1.5 text-[0.68rem] font-black ${ownerFilter === name ? "bg-ink/20" : "bg-bone/10"}`}>{count}</span>
+                </button>
+              );
+            })}
           </div>
+          {games.length > 0 && (
+            <p className="mt-3 text-sm font-semibold text-bone/60" aria-live="polite">
+              {visible.length === games.length ? (
+                `${games.length} ${games.length === 1 ? "juego" : "juegos"} en total`
+              ) : (
+                <>
+                  Mostrando <span className="text-gold">{visible.length}</span> de {games.length}
+                  {ownerFilter !== "Todos" && ` · de ${ownerFilter}`}
+                  {players ? ` · entran con ${players}` : ""}
+                </>
+              )}
+            </p>
+          )}
         </section>
 
         {isMember && (
-          <button type="button" onClick={() => setModal("add")} className="btn btn-gold w-full !min-h-[52px] sm:w-auto">
-            <Plus size={18} /> Sumar juegos
-          </button>
+          <div className="grid gap-2 sm:flex">
+            <button
+              type="button"
+              onClick={() => setModal("import")}
+              disabled={!myGames.length}
+              className="btn btn-gold !min-h-[52px]"
+              title={myGames.length ? "" : "Tu biblioteca personal está vacía"}
+            >
+              <BookmarkPlus size={18} /> Importar de mi biblioteca
+              {pendingMine > 0 && <span className="rounded-full bg-ink/20 px-2 py-0.5 text-xs font-black">{pendingMine} nuevos</span>}
+            </button>
+            <button type="button" onClick={() => setModal("add")} className="btn !min-h-[52px]">
+              <Plus size={18} /> Buscar o cargar a mano
+            </button>
+          </div>
         )}
 
         {games.length === 0 ? (
           <EmptyState icon="📭" title="Todavía no hay juegos">
-            {isMember ? "Tocá «Sumar juegos» para cargar los tuyos (o los de alguien más)." : "Cuando carguen juegos, van a aparecer acá."}
+            {isMember
+              ? "Tocá «Importar de mi biblioteca» para traer los tuyos, o «Buscar o cargar a mano» para sumar los de alguien más."
+              : "Cuando carguen juegos, van a aparecer acá."}
           </EmptyState>
         ) : visible.length === 0 ? (
-          <EmptyState icon="🔍" title="Nada con esos filtros">Probá con otra persona o cantidad de jugadores.</EmptyState>
+          <EmptyState icon="🔍" title="Nada con esos filtros">
+            Probá con otra persona o cantidad de jugadores.
+          </EmptyState>
         ) : (
           <section className="grid gap-4 pb-4 sm:grid-cols-2 xl:grid-cols-3">
             {visible.map((game, i) => (
@@ -760,7 +832,9 @@ export function SharedLibraryScreen({
           <section className="panel mt-6 p-5 text-center">
             <p className="text-3xl">🎲</p>
             <h2 className="mt-2 text-2xl font-bold text-bone">¿Y tus juegos?</h2>
-            <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-bone/65">Armá tu propia biblioteca en Roll For Game: guías para no leer el manual y un dado para decidir qué jugar.</p>
+            <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-bone/65">
+              Armá tu propia biblioteca en Roll For Game: guías para no leer el manual y un dado para decidir qué jugar.
+            </p>
             <button type="button" onClick={onEnterApp} className="btn btn-gold mt-4">
               Armar la mía
             </button>
@@ -786,9 +860,11 @@ export function SharedLibraryScreen({
       {modal === "share" && (
         <ShareModal open onClose={() => setModal(null)} library={library} inviteCode={inviteCode} isOwner={isOwner} showToast={showToast} />
       )}
-      {modal === "add" && (
+      {(modal === "add" || modal === "import") && (
         <AddGamesModal
           open
+          initialTab={modal === "import" ? "mine" : "search"}
+          preselectAll={modal === "import"}
           onClose={() => setModal(null)}
           library={library}
           user={user}
